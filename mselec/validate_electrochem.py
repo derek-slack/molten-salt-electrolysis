@@ -166,6 +166,15 @@ def write_calib_file(path, T, R, kf):
             w.writerow([t, r, kf(t)])
 
 
+def write_stand_in_calibration(path):
+    """Stand-in calibration for round-trip-only runs without --calib: k_cell = 10 1/m, R_leads = 0.05 Ohm,
+    kappa = 250 S/m at 650 C. The round trip is self-consistent with it, but R_Omega is not the cell's."""
+    kf = lambda T: 250.0 * (1.0 + 0.002 * (T - 923.15))
+    Ts = np.array([900.0, 920.0, 940.0, 960.0])
+    write_calib_file(path, Ts, np.array([0.05 + 10.0 / kf(t) for t in Ts]), kf)
+    return path
+
+
 def write_demo_table(path, T_C=650.0, n=400):
     x = np.linspace(0.30, 0.55, n)
     meta = {"note": "selftest demo table: Gamma = 1, oxide-free, no window edges"}
@@ -313,7 +322,14 @@ def run_validation(args):
     if cfg.c_T is None:
         raise SystemExit("c_T is required (config 'c_T' or --c-T): it is a listed gap in the note")
     th = check_table(args, rep)
-    cal, kf = check_calibration(args, rep)
+    if args.calib:
+        cal, kf = check_calibration(args, rep)
+    else:
+        args.calib = write_stand_in_calibration(os.path.join(tempfile.mkdtemp(prefix="validate_ec_"),
+                                                             "stand_in_calib.csv"))
+        cal, kf = check_calibration(args, rep)
+        rep.add("calibration source", WARN, "no --calib given: stand-in calibration used (k_cell 10 1/m, "
+                "R_leads 0.05 Ohm, kappa 250 S/m at 650 C). The round trip tests the solver only, not R_Omega.")
     check_round_trip(th, cfg, cal, kf, args, rep)
     if args.run_csv:
         res = check_lab_run(th, cfg, cal, args, rep)
@@ -334,6 +350,9 @@ def run_validation(args):
 
 
 def selftest(args):
+    if args.table:
+        raise SystemExit("--selftest builds its own demo table and must be run without --table. "
+                         "To test a real table use --round-trip-only --table FILE --T-C T.")
     outdir = args.keep or tempfile.mkdtemp(prefix="validate_electrochem_")
     os.makedirs(outdir, exist_ok=True)
     print(f"selftest: writing demo inputs to {outdir}")
@@ -385,10 +404,17 @@ def main(argv=None):
     ap.add_argument("--report")
     ap.add_argument("--per-interrupt")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--round-trip-only", action="store_true",
+                    help="validate a real table only: table check + round trip (calibration optional)")
     ap.add_argument("--keep", help="with --selftest: directory to keep the demo files in")
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest(args)
+    if args.round_trip_only:
+        if not (args.table and args.T_C is not None):
+            ap.error("--round-trip-only needs --table and --T-C")
+        args.run_csv = args.run_meta = None
+        return run_validation(args)
     missing = [n for n, v in [("--table", args.table), ("--T-C", args.T_C), ("--calib", args.calib)] if v is None]
     if missing:
         ap.error("required: " + ", ".join(missing) + " (or --selftest)")
