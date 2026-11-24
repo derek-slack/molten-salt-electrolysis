@@ -35,6 +35,7 @@ class Calibration:
     resid_rms: float = float("nan")  # scatter about the line: the calibration uncertainty
     n_points: int = 0
     source: str = ""
+    cov: Optional[tuple] = None  # 2x2 covariance of (k_cell, R_leads), as nested tuples
 
 
 @dataclass
@@ -164,10 +165,12 @@ class ElectrochemicalSystem:
             se = np.sqrt(np.diag(cov))
             k_se, R_se = float(se[0]), float(se[1])
             rms = float(np.sqrt(np.sum(resid ** 2) / dof))
+            cov_t = tuple(tuple(float(v) for v in row) for row in cov)
         else:
             k_se = R_se = rms = float("nan")
+            cov_t = None
         self.calibration = Calibration(k_cell=k_cell, R_leads=R_leads, k_cell_se=k_se, R_leads_se=R_se,
-                                       resid_rms=rms, n_points=int(T.size), source=source)
+                                       resid_rms=rms, n_points=int(T.size), source=source, cov=cov_t)
         return self.calibration
 
     def conductivity(self, R_ohm_1: float) -> float:
