@@ -43,9 +43,9 @@ import jax.numpy as jnp  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.environ.get("SIMUL_SOLVE_PATH", os.path.dirname(HERE)))
-from src.PhysicalNetwork import Network, Mesh, Solver  # noqa: E402
-from src.boundary import Dirichlet  # noqa: E402
-from src import transforms as tr  # noqa: E402
+from simul_solve.PhysicalNetwork import Network, Mesh, Solver  # noqa: E402
+from simul_solve.boundary import Dirichlet  # noqa: E402
+from simul_solve import transforms as tr  # noqa: E402
 
 F, RG = 96485.33212, 8.314462618
 GL_X, GL_W = (jnp.asarray(a) for a in np.polynomial.legendre.leggauss(24))

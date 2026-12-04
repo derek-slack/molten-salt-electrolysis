@@ -29,7 +29,7 @@ from scipy.optimize import least_squares  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
 import electrolysis_interrupt as E  # noqa: E402
-from src.forward import ForwardSolver  # noqa: E402
+from simul_solve.forward import ForwardSolver  # noqa: E402
 
 NAMES = ["R", "D_eff", "delta"]
 SCALE = np.array([0.1, 1e-9, 1e-3])
