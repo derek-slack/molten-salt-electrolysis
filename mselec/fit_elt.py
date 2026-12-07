@@ -78,7 +78,7 @@ def main(argv=None):
     ap.add_argument("--x-b", type=float, required=True)
     ap.add_argument("--c-T", type=float, required=True, help="mol/m^3")
     ap.add_argument("--kappa", type=float, required=True, help="bath conductivity, S/m")
-    ap.add_argument("--t-al", type=float, default=0.2, help="starting t_Al")
+    ap.add_argument("--t-al", type=float, default=0.02, help="starting t_Al")
     ap.add_argument("--iters", type=int, default=3, help="t_Al updates")
     ap.add_argument("--t-start", type=float, default=0.05, help="first relaxation time used, s")
     ap.add_argument("--bin", type=int, default=5, help="samples averaged per point")
@@ -141,8 +141,9 @@ def main(argv=None):
         else:
             guess = dict(zip(["R", "D_eff", "delta", "V0"], (float(v) for v in a.guess.split(","))))
 
-        t_al, note = a.t_al, ""
+        t_al, note, t_used = a.t_al, "", a.t_al
         for it in range(a.iters + 1):
+            t_used = t_al
             t0 = time.time()
             res = TF.fit_window(model_for(t_al), iw, guess, w["sigma"])
             est = res.estimate
@@ -159,8 +160,12 @@ def main(argv=None):
                 break
             t_al = t_new
 
+        t_implied = t_al
+        t_al = t_used  # the value the reported fit was made with
         D_al = est["D_eff"] / (1 - t_al)
         K = a.c_T * D_al / est["delta"]
+        if abs(t_implied - t_used) > 2e-3:
+            note = (note + "; " if note else "") + f"t_Al not converged (fit {t_used:.3f}, kappa implies {t_implied:.3f})"
         dphi = w["i_on"] * est["delta"] / (3 * F * a.c_T * D_al)  # steady Phi drop across each layer
         x_c = float(thermo.phi_inv(np.asarray(phi_b - dphi), a.x_b))
         x_a = float(thermo.phi_inv(np.asarray(phi_b + dphi), a.x_b))
