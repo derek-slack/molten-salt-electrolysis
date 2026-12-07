@@ -86,6 +86,9 @@ def main(argv=None):
     ap.add_argument("--guess", default="auto", help="R,D_eff,delta,V0 or 'auto'")
     ap.add_argument("--dry", action="store_true", help="only build and print the windows (no JAX)")
     ap.add_argument("--out", help="results CSV (default: next to the input)")
+    ap.add_argument("--curves", metavar="FITS_CSV",
+                    help="no fitting: evaluate the model at the estimates in this _fits.csv and save data + model "
+                         "curves to <input>_curves.npz (one forward solve per pulse)")
     a = ap.parse_args(argv)
 
     d = pd.read_csv(a.file)
@@ -130,6 +133,27 @@ def main(argv=None):
     thermo = E.JaxThermo(xk, gk)
     phi_b = float(thermo.phi(np.asarray(a.x_b)))
     phi_lo, phi_hi = float(thermo.phi(np.asarray(lo))), float(thermo.phi(np.asarray(hi)))
+
+    if a.curves:
+        fits = pd.read_csv(a.curves).set_index("pulse")
+        save = {}
+        for k, w in wins.items():
+            if k not in fits.index:
+                print(f"pulse {k}: not in {a.curves}, skipped")
+                continue
+            f = fits.loc[k]
+            theta = {"R": float(f.R_ohm), "D_eff": float(f.D_eff), "delta": float(f.delta_m), "V0": float(f.V0)}
+            iw = TF.InterruptWindow(t=w["t"], V=w["V"], V_on=w["V_on"], i_on=w["i_on"], T_C=a.T_C, x_b=a.x_b,
+                                    area=a.area, name=f"pulse {k}")
+            m = model_for(float(f.t_al)).predict(theta, iw)
+            save[f"p{k}_t"], save[f"p{k}_V"], save[f"p{k}_model"] = w["t"], w["V"], m[1:]
+            save[f"p{k}_Von"] = np.array([w["V_on"], m[0], w["I_on"], w["i_on"], w["sigma"]])
+            r = 1e3 * (m[1:] - w["V"])
+            print(f"pulse {k}: V_on data {w['V_on']:.4f} model {m[0]:.4f}; relaxation rms {np.sqrt(np.mean(r**2)):.2f} mV")
+        out = os.path.splitext(os.path.splitext(a.file)[0])[0] + "_curves.npz"
+        np.savez_compressed(out, **save)
+        print(f"wrote {out}")
+        return
 
     rows = []
     for k, w in wins.items():
