@@ -53,6 +53,10 @@ def main(argv=None):
     ap.add_argument("--bin", type=int, default=25)
     ap.add_argument("--sqrt-window", default="0.1,0.5")
     ap.add_argument("--n-z", type=int, default=41)
+    ap.add_argument("--free-anode", action="store_true",
+                    help="fit delta_a,j too (D_Al still fixed from pulse 1); the two layers are told apart only by "
+                         "their time scales and the curvature of Phi, so several starting ratios are tried")
+    ap.add_argument("--ratios", default="1,0.5,2", help="starting delta_c/delta_a for --free-anode")
     a = ap.parse_args(argv)
 
     if a.first_fit:
@@ -107,36 +111,55 @@ def main(argv=None):
         i = w["i_on"]
         dphi_a = i / (3 * F * K_a)
         flags = []
-        if pb + dphi_a > p_hi_tab:
+        if not a.free_anode and pb + dphi_a > p_hi_tab:
             flags.append("anode outside table (fixed K_a)")
             print(f"{k:5d} {w['t_h']:5.2f} {i / 1e4:8.3f}   -- not fitted: {flags[0]}; R_sqrt {w['R_sqrt']:.4f}")
             rows.append(dict(pulse=k, t_h=w["t_h"], i_A_cm2=i / 1e4, R_ohm_sqrt=w["R_sqrt"], eta_tot_sqrt=w["eta0"],
                              K_a=K_a, flags="; ".join(flags)))
             continue
-        x_a = x_of(pb + dphi_a)
-        if x_a > x_hi:
-            flags.append("anode past liquidus")
         iw = TF.InterruptWindow(t=w["t"], V=w["V"], V_on=w["V_on"], i_on=i, T_C=a.T_C, x_b=a.x_b, area=a.area,
                                 name=f"pulse {k}")
         fails = [0]
 
-        def relax(dc):
+        def relax(dc, da):
             try:
-                return model.predict({"R": 0.1, "D_eff": D_eff, "delta_c": dc, "delta_a": delta_1}, iw)[1:]
+                return model.predict({"R": 0.1, "D_eff": D_eff, "delta_c": dc, "delta_a": da}, iw)[1:]
             except Exception:
                 fails[0] += 1
                 return np.full(len(w["t"]), 10.0)
 
-        def resid(z):
-            return (relax(1e-3 * np.exp(z[0])) + 1e-3 * z[1] - w["V"]) / w["sigma"]
-
+        V0_0 = 1e3 * float(np.median(w["V"][-20:]))
         t0 = time.time()
-        z0 = np.array([np.log(delta_1 / 1e-3), 1e3 * float(np.median(w["V"][-20:]))])
-        r = least_squares(resid, z0, diff_step=1e-6, x_scale="jac")
-        dc, V0 = 1e-3 * np.exp(r.x[0]), 1e-3 * r.x[1]
-        chi2 = 2 * r.cost / (r.fun.size - 2)
-        sd = np.sqrt(np.diag(np.linalg.pinv(r.jac.T @ r.jac) * chi2))
-        K_c = a.c_T * D_al / dc
+        if a.free_anode:  # z = [log dc, log da, V0 (mV)]
+            def resid(z):
+                return (relax(1e-3 * np.exp(z[0]), 1e-3 * np.exp(z[1])) + 1e-3 * z[2] - w["V"]) / w["sigma"]
+            best = None
+            for q in (float(v) for v in a.ratios.split(",")):
+                z0 = np.array([np.log(delta_1 * np.sqrt(q) / 1e-3), np.log(delta_1 / np.sqrt(q) / 1e-3), V0_0])
+                rq = least_squares(resid, z0, diff_step=1e-6, x_scale="jac")
+                if best is None or rq.cost < best.cost:
+                    best, best_q = rq, q
+            r = best
+            dc, da, V0 = 1e-3 * np.exp(r.x[0]), 1e-3 * np.exp(r.x[1]), 1e-3 * r.x[2]
+        else:
+            def resid(z):
+                return (relax(1e-3 * np.exp(z[0]), delta_1) + 1e-3 * z[1] - w["V"]) / w["sigma"]
+            r = least_squares(resid, np.array([np.log(delta_1 / 1e-3), V0_0]), diff_step=1e-6, x_scale="jac")
+            dc, da, V0, best_q = 1e-3 * np.exp(r.x[0]), delta_1, 1e-3 * r.x[1], np.nan
+        npar = r.x.size
+        chi2 = 2 * r.cost / (r.fun.size - npar)
+        cov = np.linalg.pinv(r.jac.T @ r.jac) * chi2
+        sd = np.sqrt(np.diag(cov))
+        corr_ca = cov[0, 1] / (sd[0] * sd[1]) if a.free_anode else np.nan
+        K_c, K_a_j = a.c_T * D_al / dc, a.c_T * D_al / da
+        p_a = pb + i / (3 * F * K_a_j)
+        if p_a > p_hi_tab:
+            flags.append("anode at table edge: fit not valid")
+            x_a = np.nan
+        else:
+            x_a = x_of(p_a)
+            if x_a > x_hi:
+                flags.append("anode past liquidus")
         p_c = pb - i / (3 * F * K_c)
         if p_c < p_lo_tab:
             flags.append("cathode at table edge: fit not valid")
@@ -148,17 +171,21 @@ def main(argv=None):
         if fails[0]:
             flags.append(f"{fails[0]} trial solves rejected")
         rms = 1e3 * w["sigma"] * float(np.sqrt(np.mean(r.fun ** 2)))
+        extra = (f" d_a {1e6 * da:6.1f} um ({100 * sd[1]:.1f}%) K_a/K_1 {K_a_j / K_a:5.3f} corr(c,a) {corr_ca:+.2f}"
+                 f" start {best_q:g}") if a.free_anode else ""
         print(f"{k:5d} {w['t_h']:5.2f} {i / 1e4:8.3f} {1e6 * dc:7.1f} {100 * sd[0]:5.1f} {K_c:10.4g} {K_c / K_a:7.3f} "
-              f"{x_c:6.3f} {x_a:6.3f} {1e3 * V0:6.2f} {rms:7.2f} {w['R_sqrt']:7.4f}  {'; '.join(flags)}"
-              f"   ({r.nfev} solves, {time.time() - t0:.0f} s)")
+              f"{x_c:6.3f} {x_a:6.3f} {1e3 * V0:6.2f} {rms:7.2f} {w['R_sqrt']:7.4f}{extra}  {'; '.join(flags)}"
+              f"   ({time.time() - t0:.0f} s)")
         rows.append(dict(pulse=k, t_h=w["t_h"], i_A_cm2=i / 1e4, R_ohm_sqrt=w["R_sqrt"], eta_tot_sqrt=w["eta0"],
-                         D_eff=D_eff, t_al=t_al, delta_a_m=delta_1, K_a=K_a, delta_c_m=dc, delta_c_sd_rel=sd[0],
+                         D_eff=D_eff, t_al=t_al, delta_a_m=da, delta_a_sd_rel=sd[1] if a.free_anode else np.nan,
+                         K_1=K_a, K_a=K_a_j, K_a_over_K_1=K_a_j / K_a, corr_c_a=corr_ca, delta_c_m=dc, delta_c_sd_rel=sd[0],
                          K_c=K_c, K_c_over_K_a=K_c / K_a, x_c=x_c, x_a=x_a, V0=V0, rms_mV=rms, chi2_red=chi2,
                          flags="; ".join(flags)))
 
     stem = os.path.splitext(os.path.splitext(a.file)[0])[0]
-    pd.DataFrame(rows).to_csv(stem + "_cathode.csv", index=False, float_format="%.6g")
-    print(f"\nwrote {stem}_cathode.csv")
+    tag = "_both" if a.free_anode else "_cathode"
+    pd.DataFrame(rows).to_csv(stem + tag + ".csv", index=False, float_format="%.6g")
+    print(f"\nwrote {stem}{tag}.csv")
 
 
 if __name__ == "__main__":
