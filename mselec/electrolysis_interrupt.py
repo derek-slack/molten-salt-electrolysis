@@ -253,7 +253,7 @@ def main(argv=None):
     t_nodes = np.concatenate([[0.0], np.geomspace(5e-3, a.t_end, a.n_t - 1)])
 
     if a.synthetic:
-        from src.forward import ForwardSolver
+        from simul_solve.forward import ForwardSolver
         truth = {"R": 0.068, "D_eff": 0.72e-9} if a.mode == "lumped" else {"D_Al": 1.0e-9, "r": 20.0}
         truth.update({"delta_c": 1.0e-3, "delta_a": 0.8e-3} if a.asymmetric else {"delta": 1.0e-3})
         if a.offset:
@@ -300,7 +300,7 @@ def main(argv=None):
     add_data(net, cell, t_obs, V_obs, V_on_obs, a.sigma)
     net.p_weight = net.ic_weight = net.bc_weight = a.p_weight
 
-    from src.forward import ForwardSolver
+    from simul_solve.forward import ForwardSolver
     t0 = time.time()
     x0 = ForwardSolver(net).initial_guess(guess)
     print(f"initial guess by forward solve: {time.time() - t0:.1f} s; fitting ...", flush=True)
