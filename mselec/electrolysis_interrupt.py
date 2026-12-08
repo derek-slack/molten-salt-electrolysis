@@ -41,14 +41,64 @@ import jax
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.environ.get("SIMUL_SOLVE_PATH", os.path.dirname(HERE)))
-from simul_solve.PhysicalNetwork import Network, Mesh, Solver  # noqa: E402
+from simul_solve import Network, Mesh, Solver  # noqa: E402  (pip install simul-solve from GitHub)
 from simul_solve.boundary import Dirichlet  # noqa: E402
 from simul_solve import transforms as tr  # noqa: E402
 
 F, RG = 96485.33212, 8.314462618
 GL_X, GL_W = (jnp.asarray(a) for a in np.polynomial.legendre.leggauss(24))
+
+
+class FoKLTransport:
+    """Composition dependence of D_Al as a FoKL GP in Phi, evaluated by FoKL's JAX evaluator:
+
+        D_Al(Phi) = D_Al,0 * g(Phi),   g = exp( sum_{n=1..N} b_n phi_n(u) ),   u = (Phi - Phi_lo) / (Phi_hi - Phi_lo)
+
+    The GP is a FoKLSpec (FoKL >= modular-refactor): one input (Phi, physical units), bounds [Phi_lo, Phi_hi],
+    clip=True (g is constant outside the bounds), link='exp', and mtx = [[1], ..., [N]] (the first N basis
+    functions of the kernel). FoKL's intercept beta_0 is held at 0 here: the level ln D_Al,0 is carried by the
+    model's D_eff (D_eff = D_Al,0 (1 - t_Al)), so the GP only adds the shape. The shape coefficients are model
+    parameters b1..bN.
+
+    With D varying, the steady layer is linear in Psi(Phi) = int g dPhi (not in Phi); Psi is tabulated on psi_grid.
+    """
+
+    def __init__(self, n, phi_lo, phi_hi, psi_grid, kernel="Bernoulli Polynomials"):
+        from FoKL.spec import FoKLSpec  # pip install -e the FoKL-GPy fork, branch modular-refactor
+        from FoKL.evaluate_jax import jax_evaluate, getKernels_phis
+        n_basis = len(getKernels_phis(kernel))
+        if not 1 <= n <= n_basis:  # FoKLSpec does not check this yet; JAX would clamp the index silently
+            raise ValueError(f"{kernel} has {n_basis} basis functions; asked for {n}")
+        self.n = n
+        self.spec = FoKLSpec(kernel=kernel, mtx=[[k + 1] for k in range(n)], bounds=[[float(phi_lo), float(phi_hi)]],
+                             clip=True, link="exp")
+        self._g = jax_evaluate(self.spec)
+        lin = FoKLSpec(kernel=kernel, mtx=self.spec.mtx, bounds=self.spec.bounds, clip=True, link="identity")
+        self._lin = jax_evaluate(lin)
+        self.phi_lo, self.phi_hi = float(phi_lo), float(phi_hi)
+        self.psi_grid = jnp.asarray(psi_grid)  # Phi values spanning the activity table
+
+    def names(self):
+        return [f"b{k + 1}" for k in range(self.n)]
+
+    def betas(self, p):
+        """FoKL beta vector [beta_0 = 0, b1, ..., bN]."""
+        return jnp.concatenate([jnp.zeros(1), jnp.stack([jnp.asarray(p[nm], float) for nm in self.names()])])
+
+    def g(self, phi, p):
+        """D_Al(Phi) / D_Al,0, any array shape."""
+        phi = jnp.asarray(phi, float)
+        return self._g(jnp.reshape(phi, (-1,)), self.betas(p)).reshape(phi.shape)
+
+    def design(self, phi):
+        """(m, N) basis values phi_n(u) at the Phi values (log g = design @ b). Numpy, for reporting."""
+        phi = np.atleast_1d(np.asarray(phi, float))
+        return np.asarray(self._lin(jnp.asarray(phi), jnp.eye(self.n + 1)))[:, 1:]
+
+    def psi(self, p):
+        """Psi on psi_grid (cumulative trapezoid of g dPhi), zero at the grid start."""
+        gv = self.g(self.psi_grid, p)
+        return jnp.concatenate([jnp.zeros(1), jnp.cumsum(0.5 * (gv[1:] + gv[:-1]) * jnp.diff(self.psi_grid))])
 
 
 # ----------------------------------------------------------------------------------------------- thermodynamics
@@ -100,9 +150,10 @@ def load_gamma(path, T_C, draw):
 class Cell:
     """Everything that depends on the physics, as functions of theta (parameters + constants, physical units)."""
 
-    def __init__(self, thermo, n_z):
+    def __init__(self, thermo, n_z, transport=None):
         self.th, self.n_z, self.h = thermo, n_z, 1.0 / (n_z - 1)
         self.zeta = jnp.linspace(0.0, 1.0, n_z)
+        self.transport = transport  # None: D_Al constant across the layer (method note); else a FoKLTransport
 
     @staticmethod
     def t_al(x, p):
@@ -136,7 +187,9 @@ class Cell:
         xf = 0.5 * (x[..., 1:] + x[..., :-1])
         tf = self.t_al(xf, p)
         iz = jnp.reshape(i_z, i_z.shape + (1,) * (x.ndim - jnp.ndim(i_z)))
-        Nf = -p["c_T"] * self.D_al(p) * (1 - tf) * (phi[..., 1:] - phi[..., :-1]) / (delta * self.h) + tf * iz / (3 * F)
+        gf = 1.0 if self.transport is None else self.transport.g(0.5 * (phi[..., 1:] + phi[..., :-1]), p)
+        Nf = (-p["c_T"] * self.D_al(p) * gf * (1 - tf) * (phi[..., 1:] - phi[..., :-1]) / (delta * self.h)
+              + tf * iz / (3 * F))
         N_el = iz / (3 * F) * jnp.ones_like(Nf[..., -1:])
         div_int = (Nf[..., 1:] - Nf[..., :-1]) / self.h
         div_el = (N_el - Nf[..., -1:]) / (0.5 * self.h)
@@ -145,7 +198,13 @@ class Cell:
 
     def steady(self, i_z, delta, p):
         """Phi linear across the layer at current density i_z (cathode +i, anode -i)."""
-        target = self.th.phi(p["x_b"]) - i_z * self.zeta * delta / (3 * F * p["c_T"] * self.D_al(p))
+        step = i_z * self.zeta * delta / (3 * F * p["c_T"] * self.D_al(p))
+        if self.transport is None:
+            target = self.th.phi(p["x_b"]) - step
+        else:  # linear in Psi = int g dPhi
+            grid, psi = self.transport.psi_grid, self.transport.psi(p)
+            psi_b = jnp.interp(self.th.phi(p["x_b"]), grid, psi)
+            target = jnp.interp(psi_b - step, psi, grid)
         return self.th.phi_inv(target, p["x_b"])
 
     def layer_ohmic(self, x, delta, p):
@@ -162,6 +221,11 @@ def deltas(p):
 
 
 # ----------------------------------------------------------------------------------------------------- model build
+def to_x(X, p):
+    """Scaled states U = (x - x_b) / S -> compositions x."""
+    return {k: p["x_b"] + p["S"] * v for k, v in X.items()}
+
+
 def build(cell, t_nodes, consts, args):
     n_t, n_z = len(t_nodes), cell.n_z
     net = Network()
@@ -170,25 +234,32 @@ def build(cell, t_nodes, consts, args):
                       [{"Num PLP": n_t, "Num DLP": 0}] * 2, [[{"Num PLP": n_t}, {"Num PLP": n_z}]] * 2)
     base = ["R", "D_eff"] if args.mode == "lumped" else ["D_Al", "r"] + (["R_free"] if args.free_R else [])
     names = base + (["delta_c", "delta_a"] if args.asymmetric else ["delta"]) + (["V0"] if args.offset else [])
+    if cell.transport is not None:
+        names = names + cell.transport.names()
     transforms = {"R": tr.Log(0.1), "D_eff": tr.Log(1e-9), "D_Al": tr.Log(1e-9), "r": tr.Log(10.0), "delta": tr.Log(1e-3), "delta_c": tr.Log(1e-3),
                   "delta_a": tr.Log(1e-3), "V0": tr.Identity(1e-3), "R_free": tr.Log(0.1)}
+    transforms.update({nm: tr.Identity(1.0) for nm in names if nm.startswith("b") and nm[1:].isdigit()})
     net.create_parameters(names, transforms={n: transforms[n] for n in names})
     net.set_constants(consts)
     Mesh({"spacing": "Custom"}).build_from_network(net, custom_spacing_physics={"t": np.asarray(t_nodes)})
 
     for s in ("Xc", "Xa"):
-        net.set_boundary_condition(s, "z", (Dirichlet(lambda t, p, u: p["x_b"]), None))
-    net.set_initial_condition("Xc", lambda p, u: cell.steady(p["i_on"], deltas(p)[0], p))
-    net.set_initial_condition("Xa", lambda p, u: cell.steady(-p["i_on"], deltas(p)[1], p))
+        net.set_boundary_condition(s, "z", (Dirichlet(0.0), None))  # x = x_b at the bulk edge
+    net.set_initial_condition("Xc", lambda p, u: (cell.steady(p["i_on"], deltas(p)[0], p) - p["x_b"]) / p["S"])
+    net.set_initial_condition("Xa", lambda p, u: (cell.steady(-p["i_on"], deltas(p)[1], p) - p["x_b"]) / p["S"])
 
     zero = lambda t: jnp.zeros_like(t)  # current off inside the window
-    net.set_physics_equation("Xc", lambda t, X, p, u, ops: cell.layer_rhs(X["Xc"], zero(t), deltas(p)[0], p))
-    net.set_physics_equation("Xa", lambda t, X, p, u, ops: cell.layer_rhs(X["Xa"], -zero(t), deltas(p)[1], p))
+    net.set_physics_equation("Xc", lambda t, X, p, u, ops:
+                             cell.layer_rhs(p["x_b"] + p["S"] * X["Xc"], zero(t), deltas(p)[0], p) / p["S"])
+    net.set_physics_equation("Xa", lambda t, X, p, u, ops:
+                             cell.layer_rhs(p["x_b"] + p["S"] * X["Xa"], -zero(t), deltas(p)[1], p) / p["S"])
     net.discretize()
     return net
 
 
 def v_off(cell, X, p):
+    """X: scaled states (as stored in the network)."""
+    X = to_x(X, p)
     xb = jnp.asarray(p["x_b"])
     return (cell.eta(xb * jnp.ones_like(X["Xa"][:, -1]), X["Xa"][:, -1], p)
             + cell.eta(X["Xc"][:, -1], xb * jnp.ones_like(X["Xc"][:, -1]), p) + p.get("V0", 0.0))
@@ -196,7 +267,8 @@ def v_off(cell, X, p):
 
 def v_on(cell, X, p):
     dc, da = deltas(p)
-    ohm = p["i_on"] * (cell.layer_ohmic(X["Xc"], dc, p) + cell.layer_ohmic(X["Xa"], da, p))
+    Xx = to_x(X, p)
+    ohm = p["i_on"] * (cell.layer_ohmic(Xx["Xc"], dc, p) + cell.layer_ohmic(Xx["Xa"], da, p))
     return p["i_on"] * p["area"] * cell.R_ohm(p) + v_off(cell, X, p) + ohm
 
 
@@ -233,8 +305,11 @@ def main(argv=None):
     ap.add_argument("--n-t", type=int, default=121)
     ap.add_argument("--t-end", type=float, default=120.0)
     ap.add_argument("--sigma", type=float, default=2e-4, help="voltage noise sd (V)")
-    ap.add_argument("--p-weight", type=float, default=1e10, help="physics weight (1 / defect variance)")
-    ap.add_argument("--maxiter", type=int, default=20000)
+    ap.add_argument("--state-scale", type=float, default=1e-3,
+                    help="S: states are U = (x - x_b)/S, so they are order one")
+    ap.add_argument("--p-weights", default="1e2,1e4,1e6,1e8",
+                    help="physics (and initial/boundary) weights, increased in stages; each stage starts from the last")
+    ap.add_argument("--maxiter", type=int, default=20000, help="per stage")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args(argv)
     if not (a.synthetic or a.csv):
@@ -250,6 +325,7 @@ def main(argv=None):
               "i_on": a.i_on, "area": a.area}
     if a.mode == "lumped":
         consts["t_fixed"] = a.t_al
+    consts["S"] = a.state_scale
     t_nodes = np.concatenate([[0.0], np.geomspace(5e-3, a.t_end, a.n_t - 1)])
 
     if a.synthetic:
@@ -268,7 +344,7 @@ def main(argv=None):
         V_all = np.asarray(v_off(cell, X, p_full))
         V_on_obs = float(v_on(cell, {k: v[:1] for k, v in X.items()}, p_full)[0]) + rng.normal(0, a.sigma)
         V_obs = V_all[1:] + rng.normal(0, a.sigma, t_obs.size)
-        x_c0 = float(X["Xc"][0, -1])
+        x_c0 = a.x_b + a.state_scale * float(X["Xc"][0, -1])
         print(f"truth: {truth}")
         kap = f"{float(cell.kappa(a.x_b, p_full)):.1f} S/m" if "r" in p_full else "n/a (lumped)"
         print(f"  t_Al(x_b) = {float(cell.t_al(a.x_b, p_full)):.3f}, kappa = {kap}, "
@@ -298,15 +374,20 @@ def main(argv=None):
     print("building the fit ...", flush=True)
     net = build(cell, t_nodes, consts, a)
     add_data(net, cell, t_obs, V_obs, V_on_obs, a.sigma)
-    net.p_weight = net.ic_weight = net.bc_weight = a.p_weight
-
     from simul_solve.forward import ForwardSolver
     t0 = time.time()
-    x0 = ForwardSolver(net).initial_guess(guess)
+    p = ForwardSolver(net).initial_guess(guess)
     print(f"initial guess by forward solve: {time.time() - t0:.1f} s; fitting ...", flush=True)
-    solver = Solver(net, "l-bfgs", {"maxiter": a.maxiter, "atol": 1e-9})
     t0 = time.time()
-    p = solver.fit(x0)
+    for w in (float(v) for v in a.p_weights.split(",")):
+        net.p_weight = net.ic_weight = net.bc_weight = w
+        solver = Solver(net, "l-bfgs", {"maxiter": a.maxiter, "atol": 1e-9})
+        p = solver.fit(p)
+        _, th_s = net._flat_to_vec(p)
+        L = {k: float(v) for k, v in net.loss_terms(p).items()}
+        print(f"  weight {w:.0e}: {solver.result['iterations']} it, grad {solver.result['grad_norm']:.1e}, "
+              f"data {L['data']:.1f}, physics {L['physics']:.2e} | "
+              + ", ".join(f"{n} {float(v):.4g}" for n, v in th_s.items()), flush=True)
     jax.block_until_ready(p)
     Xf, th = net._flat_to_vec(p)
     L = {k: float(v) for k, v in net.loss_terms(p).items()}

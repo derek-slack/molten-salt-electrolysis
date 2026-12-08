@@ -81,11 +81,13 @@ class TransientModel:
     """
 
     def __init__(self, x_gamma, gamma, T_C, x_b, area, c_T, t_al, n_z=41, t_end=120.0, offset=False,
-                 rtol=1e-9, atol=1e-13, state_scale=1e-3, asymmetric=False):
-        self.cell = E.Cell(E.JaxThermo(x_gamma, gamma), n_z)
+                 rtol=1e-9, atol=1e-13, state_scale=1e-3, asymmetric=False, transport=None):
+        self.cell = E.Cell(E.JaxThermo(x_gamma, gamma), n_z, transport=transport)
         self.consts = {"x_b": x_b, "T": T_C + 273.15, "c_T": c_T, "k_cell": 10.0, "R_leads": 0.05,
                        "i_on": 0.0, "area": area, "t_fixed": t_al, "S": state_scale}
         self.params = ["R", "D_eff"] + (["delta_c", "delta_a"] if asymmetric else ["delta"]) + (["V0"] if offset else [])
+        if transport is not None:
+            self.params += transport.names()
         t_nodes = np.concatenate([[0.0], np.geomspace(5e-3, t_end, 120)])
         self.net = E.build(self.cell, t_nodes, self.consts, _BuildArgs(offset, asymmetric))
         self.fs = ForwardSolver(self.net, rtol=rtol, atol=atol)
