@@ -38,6 +38,12 @@ import time
 import numpy as np
 import pandas as pd
 
+# CPU, one thread per process, before JAX is imported (here and in the spawned workers, which inherit the
+# environment). The solves are small stiff systems with many short steps: faster on CPU than GPU, and each JAX
+# process on the GPU would try to reserve most of its memory. Override with JAX_PLATFORMS=cuda if wanted.
+os.environ.setdefault("JAX_PLATFORMS", "cpu")
+os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1")
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fit_elt import F, parse_pulses, window_arrays  # noqa: E402
 from fit_elt_joint import sqrt_t_eta  # noqa: E402
