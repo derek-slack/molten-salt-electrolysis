@@ -42,6 +42,41 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fit_elt import F, parse_pulses, window_arrays  # noqa: E402
 from fit_elt_joint import sqrt_t_eta  # noqa: E402
 
+# ------------------------------------------------------------------------------------------- parallel forward solves
+# Each forward solve is single-threaded and independent of the others, so the per-pulse solves of a residual and the
+# finite-difference columns of the Jacobian run in a pool of worker processes. Each worker builds (and compiles) its
+# own model once, in _worker_init. Spawned, not forked: JAX is not fork-safe.
+_W = {}
+
+
+def _worker_init(cfg):
+    import transient_fit as TF
+    E = TF.E
+    ds = None
+    if cfg["nb"]:
+        ds = E.FoKLTransport(cfg["nb"], cfg["phi_lo"], cfg["phi_hi"], cfg["grid"], kernel=cfg["kernel"])
+    _W["model"] = TF.TransientModel(cfg["xk"], cfg["gk"], T_C=cfg["T_C"], x_b=cfg["x_b"], area=cfg["area"],
+                                    c_T=cfg["c_T"], t_al=cfg["t_al"], n_z=cfg["n_z"], t_end=cfg["t_end"],
+                                    offset=False, asymmetric=cfg["L"] == 2, transport=ds)
+    _W["iw"] = {k: TF.InterruptWindow(t=w[0], V=w[1], V_on=w[2], i_on=w[3], T_C=cfg["T_C"], x_b=cfg["x_b"],
+                                      area=cfg["area"], name=f"pulse {k}") for k, w in cfg["wins"].items()}
+    _W["nb"], _W["L"] = cfg["nb"], cfg["L"]
+
+
+def _relax(task):
+    """One forward solve: V(t) after the interrupt for pulse k. None if the solve failed."""
+    D_eff, beta, dl, k = task
+    th = {"R": 0.1, "D_eff": D_eff}
+    th.update({f"b{j + 1}": float(beta[j]) for j in range(_W["nb"])})
+    if _W["L"] == 2:
+        th["delta_c"], th["delta_a"] = dl[0], dl[1]
+    else:
+        th["delta"] = dl[0]
+    try:
+        return _W["model"].predict(th, _W["iw"][k])[1:]
+    except Exception:
+        return None
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -65,6 +100,10 @@ def main(argv=None):
     ap.add_argument("--bin", type=int, default=25)
     ap.add_argument("--n-z", type=int, default=41)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--init", help="CSV from an earlier fit_elt_dshape run (e.g. the --n-beta 0 one): start from its "
+                                   "D_Al0, per-pulse delta and V0 (and b_n where it has them)")
+    ap.add_argument("--workers", type=int, help="parallel forward solves (default: one per Jacobian solve, max 12; "
+                                                "each worker uses one core and ~2 GB)")
     a = ap.parse_args(argv)
 
     P1 = pd.read_csv(a.first_fit).set_index("pulse").loc[a.first]
@@ -99,28 +138,34 @@ def main(argv=None):
         ds = E.FoKLTransport(a.n_beta, float(phi(xd_lo)), float(phi(xd_hi)), grid, kernel=kernel)
     nb, L, n = a.n_beta, (2 if a.asymmetric else 1), len(fit_pulses)
     t_end = max(w["t_end"] for w in wins.values()) + 1.0
-    model = TF.TransientModel(xk, gk, T_C=a.T_C, x_b=a.x_b, area=a.area, c_T=a.c_T, t_al=t_al, n_z=a.n_z,
-                              t_end=t_end, offset=False, asymmetric=a.asymmetric, transport=ds)
-    iw = {k: TF.InterruptWindow(t=w["t"], V=w["V"], V_on=w["V_on"], i_on=w["i_on"], T_C=a.T_C, x_b=a.x_b,
-                                area=a.area, name=f"pulse {k}") for k, w in wins.items()}
+    cfg = dict(xk=xk, gk=gk, T_C=a.T_C, x_b=a.x_b, area=a.area, c_T=a.c_T, t_al=t_al, n_z=a.n_z, t_end=t_end, L=L,
+               nb=nb, phi_lo=ds.phi_lo if ds else None, phi_hi=ds.phi_hi if ds else None,
+               grid=np.asarray(ds.psi_grid) if ds else None, kernel=ds.spec.kernel if ds else None,
+               wins={k: (w["t"], w["V"], w["V_on"], w["i_on"]) for k, w in wins.items()})
+    import multiprocessing as mp
+    from concurrent.futures import ProcessPoolExecutor
+    n_workers = a.workers or min(n * (1 + nb + L), 12, max(1, (os.cpu_count() or 2) - 2))
+    pool = ProcessPoolExecutor(max_workers=n_workers, mp_context=mp.get_context("spawn"),
+                               initializer=_worker_init, initargs=(cfg,))
+    print(f"{n_workers} worker processes (each compiles the model once at its first solve)", flush=True)
     print(f"t_Al {t_al:.4f} (fixed); D(Phi): {nb} FoKL {a.kernel} terms over x {xd_lo}-{xd_hi}, prior sd {a.beta_sd}; "
           f"layers {'asymmetric' if a.asymmetric else 'symmetric'}; pulses {fit_pulses}"
           + (f", holdout {a.holdout}" if a.holdout else ""))
 
     fails = [0]
 
+    def run(tasks):
+        """Forward solves in parallel; a failed solve becomes a large residual (the optimizer backs off)."""
+        out = []
+        for (_, _, _, k), m in zip(tasks, pool.map(_relax, tasks, chunksize=1)):
+            if m is None:
+                fails[0] += 1
+                m = np.full(len(wins[k]["t"]), 10.0)
+            out.append(m)
+        return out
+
     def relax(D_eff, beta, dl, k):
-        th = {"R": 0.1, "D_eff": D_eff}
-        th.update({f"b{j + 1}": float(beta[j]) for j in range(nb)})
-        if L == 2:
-            th["delta_c"], th["delta_a"] = dl[0], dl[1]
-        else:
-            th["delta"] = dl[0]
-        try:
-            return model.predict(th, iw[k])[1:]
-        except Exception:
-            fails[0] += 1
-            return np.full(len(wins[k]["t"]), 10.0)
+        return run([(D_eff, beta, dl, k)])[0]
 
     # z = [log(D_eff/1e-9), b_1..b_nb, log(delta/1e-3) x (n*L), V0/1e-3 x n]
     def unpack(z):
@@ -134,7 +179,7 @@ def main(argv=None):
         if key not in cache:
             cache.clear()
             D, b, dl, _ = unpack(z)
-            cache[key] = [relax(D, b, dl[j], k) for j, k in enumerate(fit_pulses)]
+            cache[key] = run([(D, b, dl[j], k) for j, k in enumerate(fit_pulses)])
         return cache[key]
 
     prior = a.beta_sd > 0 and nb > 0
@@ -154,18 +199,22 @@ def main(argv=None):
         m = base(z)
         sizes = [len(wins[k]["t"]) for k in fit_pulses]
         J = np.zeros((sum(sizes) + (nb if prior else 0), z.size))
-        row = 0
+        tasks, where = [], []  # every finite-difference solve of this Jacobian, submitted together
         for j, k in enumerate(fit_pulses):
-            s, sg = sizes[j], wins[k]["sigma"]
-            J[row:row + s, 0] = (relax(1e-9 * np.exp(z[0] + h), b, dl[j], k) - m[j]) / h / sg
+            tasks.append((1e-9 * np.exp(z[0] + h), b, dl[j], k)); where.append((j, 0))
             for q in range(nb):
                 bp = np.array(b, float); bp[q] += h
-                J[row:row + s, 1 + q] = (relax(D, bp, dl[j], k) - m[j]) / h / sg
+                tasks.append((D, bp, dl[j], k)); where.append((j, 1 + q))
             for l in range(L):
                 dp = dl[j].copy(); dp[l] *= np.exp(h)
-                J[row:row + s, 1 + nb + j * L + l] = (relax(D, b, dp, k) - m[j]) / h / sg
-            J[row:row + s, 1 + nb + n * L + j] = 1e-3 / sg
-            row += s
+                tasks.append((D, b, dp, k)); where.append((j, 1 + nb + j * L + l))
+        offs = np.concatenate([[0], np.cumsum(sizes)])
+        for (j, col), mp_ in zip(where, run(tasks)):
+            k = fit_pulses[j]
+            J[offs[j]:offs[j + 1], col] = (mp_ - m[j]) / h / wins[k]["sigma"]
+        row = int(offs[-1])
+        for j, k in enumerate(fit_pulses):
+            J[offs[j]:offs[j + 1], 1 + nb + n * L + j] = 1e-3 / wins[k]["sigma"]
         if prior:
             for q in range(nb):
                 J[row + q, 1 + q] = 1.0 / a.beta_sd
@@ -174,8 +223,23 @@ def main(argv=None):
     d0 = [delta1] if L == 1 else [delta1 * 1.25, delta1 * 0.75]
     z0 = np.concatenate([[np.log(D_eff1 / 1e-9)], np.zeros(nb), np.tile(np.log(np.array(d0) / 1e-3), n),
                          [1e3 * float(np.median(wins[k]["V"][-20:])) for k in fit_pulses]])
+    if a.init:
+        P0 = pd.read_csv(a.init)
+        if "holdout" in P0:
+            P0 = P0[P0["holdout"] != True]  # noqa: E712
+        P0 = P0.set_index("pulse")
+        z0[0] = np.log(float(P0["D_Al0"].iloc[0]) * (1 - t_al) / 1e-9)
+        for q in range(nb):
+            if f"b{q + 1}" in P0:
+                z0[1 + q] = float(P0[f"b{q + 1}"].iloc[0])
+        for j, k in enumerate(fit_pulses):
+            if k in P0.index:
+                dk = [P0.loc[k, "delta_c_m"]] if L == 1 else [P0.loc[k, "delta_c_m"], P0.loc[k, "delta_a_m"]]
+                z0[1 + nb + j * L:1 + nb + (j + 1) * L] = np.log(np.asarray(dk, float) / 1e-3)
+                z0[1 + nb + n * L + j] = 1e3 * float(P0.loc[k, "V0"])
+        print(f"starting from {a.init}", flush=True)
     t0 = time.time()
-    r = least_squares(resid, z0, jac=jac, x_scale="jac")
+    r = least_squares(resid, z0, jac=jac, x_scale="jac", verbose=2)
     D_eff, b, dl, V0 = unpack(r.x)
     ndata = sum(len(wins[k]["t"]) for k in fit_pulses)
     ssr_data = float(np.sum(r.fun[:ndata] ** 2))
@@ -262,6 +326,7 @@ def main(argv=None):
     if nb:
         ds.spec.save(stem + tag + "_spec.json")
     print(f"\nwrote {stem}{tag}.csv, _Dx.csv, _curves.npz" + (", _spec.json" if nb else ""))
+    pool.shutdown()
 
 
 if __name__ == "__main__":
