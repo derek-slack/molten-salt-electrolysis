@@ -159,14 +159,17 @@ def main(argv=None):
           + (f", holdout {a.holdout}" if a.holdout else ""))
 
     fails = [0]
+    jac_zero = [0]
 
-    def run(tasks):
-        """Forward solves in parallel; a failed solve becomes a large residual (the optimizer backs off)."""
+    def run(tasks, raw=False):
+        """Forward solves in parallel. raw: failed solves are returned as None. Otherwise a failed solve becomes a
+        large residual (10 V), so the optimizer backs off; that is for residuals only, never for Jacobian columns."""
         out = []
         for (_, _, _, k), m in zip(tasks, pool.map(_relax, tasks, chunksize=1)):
             if m is None:
                 fails[0] += 1
-                m = np.full(len(wins[k]["t"]), 10.0)
+                if not raw:
+                    m = np.full(len(wins[k]["t"]), 10.0)
             out.append(m)
         return out
 
@@ -205,19 +208,33 @@ def main(argv=None):
         m = base(z)
         sizes = [len(wins[k]["t"]) for k in fit_pulses]
         J = np.zeros((sum(sizes) + (nb if prior else 0), z.size))
-        tasks, where = [], []  # every finite-difference solve of this Jacobian, submitted together
-        for j, k in enumerate(fit_pulses):
-            tasks.append((1e-9 * np.exp(z[0] + h), b, dl[j], k)); where.append((j, 0))
-            for q in range(nb):
-                bp = np.array(b, float); bp[q] += h
-                tasks.append((D, bp, dl[j], k)); where.append((j, 1 + q))
-            for l in range(L):
-                dp = dl[j].copy(); dp[l] *= np.exp(h)
-                tasks.append((D, b, dp, k)); where.append((j, 1 + nb + j * L + l))
+        def fd_tasks(sgn):  # every finite-difference solve of this Jacobian (step sgn*h), submitted together
+            tasks, where = [], []
+            for j, k in enumerate(fit_pulses):
+                tasks.append((1e-9 * np.exp(z[0] + sgn * h), b, dl[j], k)); where.append((j, 0))
+                for q in range(nb):
+                    bp = np.array(b, float); bp[q] += sgn * h
+                    tasks.append((D, bp, dl[j], k)); where.append((j, 1 + q))
+                for l in range(L):
+                    dp = dl[j].copy(); dp[l] *= np.exp(sgn * h)
+                    tasks.append((D, b, dp, k)); where.append((j, 1 + nb + j * L + l))
+            return tasks, where
+
         offs = np.concatenate([[0], np.cumsum(sizes)])
-        for (j, col), mp_ in zip(where, run(tasks)):
+        tasks, where = fd_tasks(+1)
+        res = run(tasks, raw=True)
+        bad = [i for i, v in enumerate(res) if v is None]
+        if bad:  # retry the failed columns with the step reversed
+            tb, _ = fd_tasks(-1)
+            for i, v in zip(bad, run([tb[i] for i in bad], raw=True)):
+                res[i] = None if v is None else (-1, v)
+        for i, ((j, col), v) in enumerate(zip(where, res)):
             k = fit_pulses[j]
-            J[offs[j]:offs[j + 1], col] = (mp_ - m[j]) / h / wins[k]["sigma"]
+            if v is None:  # failed both ways: no information on this column from this pulse
+                jac_zero[0] += 1
+                continue
+            sgn, mv = v if isinstance(v, tuple) else (1, v)
+            J[offs[j]:offs[j + 1], col] = (mv - m[j]) / (sgn * h) / wins[k]["sigma"]
         row = int(offs[-1])
         for j, k in enumerate(fit_pulses):
             J[offs[j]:offs[j + 1], 1 + nb + n * L + j] = 1e-3 / wins[k]["sigma"]
@@ -253,7 +270,8 @@ def main(argv=None):
     cov = np.linalg.pinv(r.jac.T @ r.jac) * chi2
     sd = np.sqrt(np.diag(cov))
     D_al0 = D_eff / (1 - t_al)
-    print(f"\n{r.nfev} evaluations, {time.time() - t0:.0f} s, {fails[0]} rejected trial solves; {r.message}")
+    print(f"\n{r.nfev} evaluations, {time.time() - t0:.0f} s, {fails[0]} failed solves "
+          f"({jac_zero[0]} Jacobian entries left at zero after failing both ways); {r.message}")
     print(f"data: sum of squares {ssr_data:.1f} over {ndata} points, {r.x.size} parameters, reduced chi^2 {chi2:.1f}")
     print(f"D_Al,0 {D_al0:.4g} m2/s (+-{100 * sd[0]:.1f}%)" + "".join(f"   b{q + 1} {b[q]:+.3f} +- {sd[1 + q]:.3f}" for q in range(nb)))
 
