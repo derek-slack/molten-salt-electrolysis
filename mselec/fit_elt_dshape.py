@@ -337,16 +337,18 @@ def main(argv=None):
         k = a.holdout
         w = wins[k]
 
-        def res_h(zh):
-            dd = 1e-3 * np.exp(zh[0])
-            return (relax(D_eff, b, [dd, dd] if L == 2 else [dd], k) + 1e-3 * zh[1] - w["V"]) / w["sigma"]
+        def res_h(zh):  # zh = [log(delta/1e-3) x L, V0/1e-3]; D(Phi) and the other pulses' fit fixed
+            dd = 1e-3 * np.exp(zh[:L])
+            return (relax(D_eff, b, list(dd), k) + 1e-3 * zh[L] - w["V"]) / w["sigma"]
 
-        rh = least_squares(res_h, np.array([np.log(delta1 / 1e-3), 1e3 * float(np.median(w["V"][-20:]))]),
+        d_start = np.log(np.mean(dl, axis=0) / 1e-3)  # mean fitted delta(s) of the other pulses
+        rh = least_squares(res_h, np.concatenate([d_start, [1e3 * float(np.median(w["V"][-20:]))]]),
                            diff_step=1e-6, x_scale="jac")
         rms_h = 1e3 * w["sigma"] * float(np.sqrt(np.mean(rh.fun ** 2)))
-        print(f"\nholdout pulse {k}: shared D(Phi) fixed, delta and V0 refitted -> rms {rms_h:.2f} mV "
-              f"(delta {1e6 * 1e-3 * np.exp(rh.x[0]):.1f} um)")
-        rows.append(dict(pulse=k, holdout=True, rms_mV=rms_h, delta_c_m=1e-3 * np.exp(rh.x[0])))
+        dh = 1e-3 * np.exp(rh.x[:L])
+        print(f"\nholdout pulse {k}: shared D(Phi) fixed, delta(s) and V0 refitted -> rms {rms_h:.2f} mV "
+              f"(delta_c {1e6 * dh[0]:.1f} um, delta_a {1e6 * dh[-1]:.1f} um)")
+        rows.append(dict(pulse=k, holdout=True, rms_mV=rms_h, delta_c_m=dh[0], delta_a_m=dh[-1]))
 
     stem = os.path.splitext(os.path.splitext(a.file)[0])[0]
     tag = f"_dshape_n{nb}" + ("_asym" if a.asymmetric else "") + (f"_ho{a.holdout}" if a.holdout else "") + a.tag

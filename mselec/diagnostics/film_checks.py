@@ -43,8 +43,17 @@ class Thermo:
         x, g = np.asarray(Z["x"], float), np.asarray(Z["gamma"], float)[0, k]
         self.x = np.linspace(x[0], x[-1], (len(x) - 1) * refine + 1)
         self.gam = np.interp(self.x, x, g)
-        d = self.gam * (1 + 2 * self.x) / (1 - self.x)
-        self.phi = np.concatenate([[0.0], np.cumsum(0.5 * (d[1:] + d[:-1]) * np.diff(self.x))])
+        self.d = self.gam * (1 + 2 * self.x) / (1 - self.x)
+        self.phi = self._cum(self.d)
+
+    def _cum(self, f):
+        return np.concatenate([[0.0], np.cumsum(0.5 * (f[1:] + f[:-1]) * np.diff(self.x))])
+
+    def use_dx(self, xs, g):
+        """D(x)/D_Al,0 tabulated at xs (from a fit's _Dx.csv): 'Phi' becomes Psi = int g dPhi, in which the steady
+        layer is linear. g is interpolated in log, constant outside xs (as the clipped GP)."""
+        gf = np.exp(np.interp(self.x, xs, np.log(g)))
+        self.phi = self._cum(gf * self.d)
 
     def Phi(self, x):
         return np.interp(x, self.x, self.phi, left=np.nan, right=np.nan)
@@ -108,12 +117,17 @@ def main(argv=None):
     th = Thermo(a.table, a.T_C)
     ed = edges_at(a.edges_table or a.table, a.T_C)
     x_lo, x_hi = ed.get("low", np.nan), ed.get("high", np.nan)
-    pb = th.Phi(a.x_b)
-
     P = pd.read_csv(a.fit)
     if "holdout" in P:
         P = P[P["holdout"] != True]  # noqa: E712
     D0 = float(P["D_Al0"].iloc[0])
+    nb = int(P["n_beta"].iloc[0]) if "n_beta" in P else 0
+    if nb:
+        dx_path = a.fit.replace(".csv", "_Dx.csv")
+        Dx = pd.read_csv(dx_path)
+        th.use_dx(Dx["x"].values, Dx["D_Al"].values / D0)
+        print(f"D(x) from {dx_path} ({nb} FoKL terms): limits and surfaces use Psi = int (D/D_Al,0) dPhi")
+    pb = th.Phi(a.x_b)
     dbar = float(P["delta_c_m"].mean())  # cathode layer (= anode layer in a symmetric fit)
     dbar_a = float(P["delta_a_m"].mean()) if "delta_a_m" in P else dbar
     fitted = P.set_index("pulse")
