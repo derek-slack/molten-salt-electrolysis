@@ -349,6 +349,9 @@ def main(argv=None):
         print(f"\nholdout pulse {k}: shared D(Phi) fixed, delta(s) and V0 refitted -> rms {rms_h:.2f} mV "
               f"(delta_c {1e6 * dh[0]:.1f} um, delta_a {1e6 * dh[-1]:.1f} um)")
         rows.append(dict(pulse=k, holdout=True, rms_mV=rms_h, delta_c_m=dh[0], delta_a_m=dh[-1]))
+        curves[f"p{k}_t"], curves[f"p{k}_V"] = w["t"], w["V"]
+        curves[f"p{k}_model"] = w["V"] + w["sigma"] * rh.fun  # prediction with D(Phi) from the other pulses
+        curves[f"p{k}_holdout"] = np.array([1.0])
 
     stem = os.path.splitext(os.path.splitext(a.file)[0])[0]
     tag = f"_dshape_n{nb}" + ("_asym" if a.asymmetric else "") + (f"_ho{a.holdout}" if a.holdout else "") + a.tag
