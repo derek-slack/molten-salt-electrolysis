@@ -101,6 +101,34 @@ class FoKLTransport:
         return jnp.concatenate([jnp.zeros(1), jnp.cumsum(0.5 * (gv[1:] + gv[:-1]) * jnp.diff(self.psi_grid))])
 
 
+class PorousLayer:
+    """A thin region next to the electrode where Al species diffuse more slowly: a rough or porous deposit, a crust.
+
+    D is multiplied by f (= porosity/tortuosity, 0 < f <= 1 physically) over a thickness L next to the electrode,
+    in series with the rest of the boundary layer. On the layer coordinate z (0 = bulk edge, 1 = electrode) the
+    multiplier is a smooth step, 1 - (1 - f) s((z - z_L)/w), z_L = 1 - L/delta, s the logistic function and w about
+    half a grid cell, so the model stays smooth in L and delta. Parameters L_p (m) and f_p, shared by all pulses;
+    side 'both', 'cathode' or 'anode' says which electrodes carry the layer. In steady state the layer adds a series
+    resistance to transport: delta_eff = delta + L (1/f - 1), K = c_T D / delta_eff.
+    """
+
+    def __init__(self, side="both", width_cells=0.5):
+        if side not in ("both", "cathode", "anode"):
+            raise ValueError(f"porous side {side!r}: use both, cathode or anode")
+        self.side, self.width_cells = side, width_cells
+
+    @staticmethod
+    def names():
+        return ["L_p", "f_p"]
+
+    def on(self, side):
+        return self.side == "both" or self.side == side
+
+    def factor(self, z, delta, h, p):
+        zL = 1.0 - p["L_p"] / delta
+        return 1.0 - (1.0 - p["f_p"]) * jax.nn.sigmoid((z - zL) / (self.width_cells * h))
+
+
 # ----------------------------------------------------------------------------------------------- thermodynamics
 class JaxThermo:
     """Phi'(x) = Gamma(x)(1+2x)/(1-x) with Gamma linear between table points; Phi as a cubic Hermite spline through
@@ -150,10 +178,20 @@ def load_gamma(path, T_C, draw):
 class Cell:
     """Everything that depends on the physics, as functions of theta (parameters + constants, physical units)."""
 
-    def __init__(self, thermo, n_z, transport=None):
+    def __init__(self, thermo, n_z, transport=None, porous=None):
         self.th, self.n_z, self.h = thermo, n_z, 1.0 / (n_z - 1)
         self.zeta = jnp.linspace(0.0, 1.0, n_z)
+        self.zf = 0.5 * (self.zeta[1:] + self.zeta[:-1])  # face positions
         self.transport = transport  # None: D_Al constant across the layer (method note); else a FoKLTransport
+        self.porous = porous  # None, or a PorousLayer
+        if transport is not None and porous is not None:
+            raise ValueError("composition-dependent D and a porous layer together are not implemented")
+
+    def face_factor(self, delta, p, side):
+        """D multiplier at the cell faces (1 without a porous layer on this side)."""
+        if self.porous is None or side is None or not self.porous.on(side):
+            return 1.0
+        return self.porous.factor(self.zf, delta, self.h, p)
 
     @staticmethod
     def t_al(x, p):
@@ -181,13 +219,14 @@ class Cell:
         f = (1 - self.t_al(xq, p)) * self.th.dphi(xq) / xq
         return RG * p["T"] / (3 * F) * half * jnp.sum(GL_W * f, axis=-1)
 
-    def layer_rhs(self, x, i_z, delta, p):
+    def layer_rhs(self, x, i_z, delta, p, side=None):
         """dx/dt on the nodes of one layer (node 0 is Dirichlet; its value is overwritten by the masking)."""
         phi = self.th.phi(x)
         xf = 0.5 * (x[..., 1:] + x[..., :-1])
         tf = self.t_al(xf, p)
         iz = jnp.reshape(i_z, i_z.shape + (1,) * (x.ndim - jnp.ndim(i_z)))
         gf = 1.0 if self.transport is None else self.transport.g(0.5 * (phi[..., 1:] + phi[..., :-1]), p)
+        gf = gf * self.face_factor(delta, p, side)
         Nf = (-p["c_T"] * self.D_al(p) * gf * (1 - tf) * (phi[..., 1:] - phi[..., :-1]) / (delta * self.h)
               + tf * iz / (3 * F))
         N_el = iz / (3 * F) * jnp.ones_like(Nf[..., -1:])
@@ -196,9 +235,13 @@ class Cell:
         div = jnp.concatenate([jnp.zeros_like(Nf[..., :1]), div_int, div_el], axis=-1)
         return -div / (p["c_T"] * delta)
 
-    def steady(self, i_z, delta, p):
-        """Phi linear across the layer at current density i_z (cathode +i, anode -i)."""
-        step = i_z * self.zeta * delta / (3 * F * p["c_T"] * self.D_al(p))
+    def steady(self, i_z, delta, p, side=None):
+        """Phi linear across the layer at current density i_z (cathode +i, anode -i); with a porous layer, Phi's
+        slope on each face is 1/factor (the discrete steady state of layer_rhs, so the initial state is exact)."""
+        ff = self.face_factor(delta, p, side)
+        zc = self.zeta if self.porous is None else jnp.concatenate(
+            [jnp.zeros(1), jnp.cumsum(self.h / jnp.broadcast_to(ff, self.zf.shape))])
+        step = i_z * zc * delta / (3 * F * p["c_T"] * self.D_al(p))
         if self.transport is None:
             target = self.th.phi(p["x_b"]) - step
         else:  # linear in Psi = int g dPhi
@@ -236,8 +279,11 @@ def build(cell, t_nodes, consts, args):
     names = base + (["delta_c", "delta_a"] if args.asymmetric else ["delta"]) + (["V0"] if args.offset else [])
     if cell.transport is not None:
         names = names + cell.transport.names()
+    if cell.porous is not None:
+        names = names + cell.porous.names()
     transforms = {"R": tr.Log(0.1), "D_eff": tr.Log(1e-9), "D_Al": tr.Log(1e-9), "r": tr.Log(10.0), "delta": tr.Log(1e-3), "delta_c": tr.Log(1e-3),
-                  "delta_a": tr.Log(1e-3), "V0": tr.Identity(1e-3), "R_free": tr.Log(0.1)}
+                  "delta_a": tr.Log(1e-3), "V0": tr.Identity(1e-3), "R_free": tr.Log(0.1), "L_p": tr.Log(1e-5),
+                  "f_p": tr.Log(0.1)}
     transforms.update({nm: tr.Identity(1.0) for nm in names if nm.startswith("b") and nm[1:].isdigit()})
     net.create_parameters(names, transforms={n: transforms[n] for n in names})
     net.set_constants(consts)
@@ -245,14 +291,14 @@ def build(cell, t_nodes, consts, args):
 
     for s in ("Xc", "Xa"):
         net.set_boundary_condition(s, "z", (Dirichlet(0.0), None))  # x = x_b at the bulk edge
-    net.set_initial_condition("Xc", lambda p, u: (cell.steady(p["i_on"], deltas(p)[0], p) - p["x_b"]) / p["S"])
-    net.set_initial_condition("Xa", lambda p, u: (cell.steady(-p["i_on"], deltas(p)[1], p) - p["x_b"]) / p["S"])
+    net.set_initial_condition("Xc", lambda p, u: (cell.steady(p["i_on"], deltas(p)[0], p, "cathode") - p["x_b"]) / p["S"])
+    net.set_initial_condition("Xa", lambda p, u: (cell.steady(-p["i_on"], deltas(p)[1], p, "anode") - p["x_b"]) / p["S"])
 
     zero = lambda t: jnp.zeros_like(t)  # current off inside the window
     net.set_physics_equation("Xc", lambda t, X, p, u, ops:
-                             cell.layer_rhs(p["x_b"] + p["S"] * X["Xc"], zero(t), deltas(p)[0], p) / p["S"])
+                             cell.layer_rhs(p["x_b"] + p["S"] * X["Xc"], zero(t), deltas(p)[0], p, "cathode") / p["S"])
     net.set_physics_equation("Xa", lambda t, X, p, u, ops:
-                             cell.layer_rhs(p["x_b"] + p["S"] * X["Xa"], -zero(t), deltas(p)[1], p) / p["S"])
+                             cell.layer_rhs(p["x_b"] + p["S"] * X["Xa"], -zero(t), deltas(p)[1], p, "anode") / p["S"])
     net.discretize()
     return net
 

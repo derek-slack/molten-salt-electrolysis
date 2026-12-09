@@ -130,6 +130,8 @@ def main(argv=None):
     pb = th.Phi(a.x_b)
     dbar = float(P["delta_c_m"].mean())  # cathode layer (= anode layer in a symmetric fit)
     dbar_a = float(P["delta_a_m"].mean()) if "delta_a_m" in P else dbar
+    if "delta_c_eff_m" in P:  # porous-layer fit: steady transport uses delta + L_p (1/f_p - 1)
+        dbar, dbar_a = float(P["delta_c_eff_m"].mean()), float(P["delta_a_eff_m"].mean())
     fitted = P.set_index("pulse")
 
     print(f"table x {th.x[0]:.4f}-{th.x[-1]:.4f}; liquid window at {a.T_C:g} C: "
@@ -138,7 +140,7 @@ def main(argv=None):
     print(f"Gamma at the edges: {th.Gamma(x_lo):.3g} (low), {th.Gamma(x_hi):.3g} (high); at x_b {th.Gamma(a.x_b):.3g}")
     i_c = 3 * F * a.c_T * D0 / dbar * (pb - th.Phi(x_lo)) / 1e4  # A/cm2
     i_a = 3 * F * a.c_T * D0 / dbar_a * (th.Phi(x_hi) - pb) / 1e4
-    print(f"constant-D fit: D_Al,0 {D0:.4g} m2/s, mean delta_c {1e6 * dbar:.1f} um, delta_a {1e6 * dbar_a:.1f} um "
+    print(f"fit: D_Al,0 {D0:.4g} m2/s, mean delta_c {1e6 * dbar:.1f} um, delta_a {1e6 * dbar_a:.1f} um "
           f"-> surface reaches the liquidus at "
           f"i = {i_c:.4f} A/cm2 (cathode), {i_a:.4f} A/cm2 (anode)\n")
 
@@ -172,7 +174,7 @@ def main(argv=None):
 
     T = pd.DataFrame(rows)
     pd.set_option("display.width", 200)
-    print("per pulse: x_c, x_a predicted from the constant-D fit; frac_c = share of the cathode Phi-window used "
+    print("per pulse: x_c, x_a predicted from the fit (steady layers); frac_c = share of the cathode Phi-window used "
           "(1 = at the liquidus); eta_rest = V - V_end at 30 ms; early slope = -dV/dln t over 0.03-0.3 s; t_peak = "
           "time of the largest -dV/dln t")
     print(T.to_string(index=False, float_format=lambda v: f"{v:.4g}"))
@@ -207,7 +209,9 @@ def main(argv=None):
         ax[2].legend(title="pulse: i (A/cm²)", fontsize=8, title_fontsize=8, frameon=False)
     else:
         ax[2].text(0.5, 0.5, "no curves file", ha="center", transform=ax[2].transAxes, color=INK2)
-    titles = ["V − V(end of rest)", "−dV / d ln t  (relaxation rate)", "constant-D model − data (fitted pulses)"]
+    fit_lbl = (f"D(x), {nb} FoKL terms" if nb else "constant D") + (", asymmetric" if "delta_a_m" in P and
+                                                                      not np.allclose(P["delta_a_m"], P["delta_c_m"]) else "")
+    titles = ["V − V(end of rest)", "−dV / d ln t  (relaxation rate)", f"model − data ({fit_lbl})"]
     ylab = ["mV", "mV per e-fold of t", "mV"]
     for j in range(3):
         ax[j].set_xscale("log")

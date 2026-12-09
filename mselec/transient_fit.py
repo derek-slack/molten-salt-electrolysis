@@ -39,7 +39,8 @@ import electrolysis_interrupt as E  # noqa: E402
 from simul_solve.forward import ForwardSolver  # noqa: E402
 
 # parameter -> (scale for the log transform, or None for a linear parameter in volts)
-PARAM_SCALE = {"R": 0.1, "D_eff": 1e-9, "delta": 1e-3, "delta_c": 1e-3, "delta_a": 1e-3, "V0": None}
+PARAM_SCALE = {"R": 0.1, "D_eff": 1e-9, "delta": 1e-3, "delta_c": 1e-3, "delta_a": 1e-3, "V0": None, "L_p": 1e-5,
+               "f_p": 0.1}
 
 
 # --------------------------------------------------------------------------------------------------------- data
@@ -81,13 +82,16 @@ class TransientModel:
     """
 
     def __init__(self, x_gamma, gamma, T_C, x_b, area, c_T, t_al, n_z=41, t_end=120.0, offset=False,
-                 rtol=1e-7, atol=1e-10, state_scale=1e-3, asymmetric=False, transport=None, max_steps=20_000):
-        self.cell = E.Cell(E.JaxThermo(x_gamma, gamma), n_z, transport=transport)
+                 rtol=1e-7, atol=1e-10, state_scale=1e-3, asymmetric=False, transport=None, max_steps=20_000,
+                 porous=None):
+        self.cell = E.Cell(E.JaxThermo(x_gamma, gamma), n_z, transport=transport, porous=porous)
         self.consts = {"x_b": x_b, "T": T_C + 273.15, "c_T": c_T, "k_cell": 10.0, "R_leads": 0.05,
                        "i_on": 0.0, "area": area, "t_fixed": t_al, "S": state_scale}
         self.params = ["R", "D_eff"] + (["delta_c", "delta_a"] if asymmetric else ["delta"]) + (["V0"] if offset else [])
         if transport is not None:
             self.params += transport.names()
+        if porous is not None:
+            self.params += porous.names()
         t_nodes = np.concatenate([[0.0], np.geomspace(5e-3, t_end, 120)])
         self.net = E.build(self.cell, t_nodes, self.consts, _BuildArgs(offset, asymmetric))
         # Tolerances: states are U = (x - x_b)/S, and x near 0.44 is resolved only to ~5.6e-17 in float64, so U to

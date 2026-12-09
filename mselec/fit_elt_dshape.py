@@ -63,7 +63,8 @@ def _worker_init(cfg):
         ds = E.FoKLTransport(cfg["nb"], cfg["phi_lo"], cfg["phi_hi"], cfg["grid"], kernel=cfg["kernel"])
     _W["model"] = TF.TransientModel(cfg["xk"], cfg["gk"], T_C=cfg["T_C"], x_b=cfg["x_b"], area=cfg["area"],
                                     c_T=cfg["c_T"], t_al=cfg["t_al"], n_z=cfg["n_z"], t_end=cfg["t_end"],
-                                    offset=False, asymmetric=cfg["L"] == 2, transport=ds)
+                                    offset=False, asymmetric=cfg["L"] == 2, transport=ds,
+                                    porous=E.PorousLayer(cfg["porous"]) if cfg.get("porous") else None)
     _W["iw"] = {k: TF.InterruptWindow(t=w[0], V=w[1], V_on=w[2], i_on=w[3], T_C=cfg["T_C"], x_b=cfg["x_b"],
                                       area=cfg["area"], name=f"pulse {k}") for k, w in cfg["wins"].items()}
     _W["nb"], _W["L"] = cfg["nb"], cfg["L"]
@@ -71,8 +72,10 @@ def _worker_init(cfg):
 
 def _relax(task):
     """One forward solve: V(t) after the interrupt for pulse k. None if the solve failed."""
-    D_eff, beta, dl, k = task
+    D_eff, beta, dl, k, pp = task
     th = {"R": 0.1, "D_eff": D_eff}
+    if pp is not None:
+        th["L_p"], th["f_p"] = float(pp[0]), float(pp[1])
     th.update({f"b{j + 1}": float(beta[j]) for j in range(_W["nb"])})
     if _W["L"] == 2:
         th["delta_c"], th["delta_a"] = dl[0], dl[1]
@@ -112,11 +115,19 @@ def main(argv=None):
     ap.add_argument("--fast", choices=["shared", "per-pulse"],
                     help="add a fast relaxation A_k exp(-t/tau_f) to every pulse, tau_f shared: 'shared' A_k = R_f i_k "
                          "(R_f in V per A/cm2), 'per-pulse' A_k free (tests proportionality to current)")
+    ap.add_argument("--porous", choices=["both", "cathode", "anode"],
+                    help="a thin layer of slower diffusion at the electrode(s): thickness L_p and D factor f_p, shared "
+                         "by all pulses (replaces --fast; use --n-z >= 121)")
     ap.add_argument("--sigma-scale", help="multiply every pulse's sigma by this, or 'auto' = sqrt(reduced chi^2) of the "
                                           "--init fit, so the b_n prior is weighed against realistic errors")
     ap.add_argument("--workers", type=int, help="parallel forward solves (default: one per Jacobian solve, max 12; "
                                                 "each worker uses one core and ~2 GB)")
     a = ap.parse_args(argv)
+    if a.porous and a.fast:
+        ap.error("--porous and --fast are alternative descriptions of the fast relaxation: use one")
+    if a.porous and a.n_z < 101:
+        print(f"--porous: n_z raised from {a.n_z} to 121 to resolve a ~20 um layer", flush=True)
+        a.n_z = 121
 
     P1 = pd.read_csv(a.first_fit).set_index("pulse").loc[a.first]
     D_eff1 = float(P1["D_eff"] if "D_eff" in P1 else P1["D_eff_shared"])
@@ -161,7 +172,7 @@ def main(argv=None):
     nb, L, n = a.n_beta, (2 if a.asymmetric else 1), len(fit_pulses)
     t_end = max(w["t_end"] for w in wins.values()) + 1.0
     cfg = dict(xk=xk, gk=gk, T_C=a.T_C, x_b=a.x_b, area=a.area, c_T=a.c_T, t_al=t_al, n_z=a.n_z, t_end=t_end, L=L,
-               nb=nb, phi_lo=ds.phi_lo if ds else None, phi_hi=ds.phi_hi if ds else None,
+               nb=nb, porous=a.porous, phi_lo=ds.phi_lo if ds else None, phi_hi=ds.phi_hi if ds else None,
                grid=np.asarray(ds.psi_grid) if ds else None, kernel=ds.spec.kernel if ds else None,
                wins={k: (w["t"], w["V"], w["V_on"], w["i_on"]) for k, w in wins.items()})
     import multiprocessing as mp
@@ -181,7 +192,8 @@ def main(argv=None):
         """Forward solves in parallel. raw: failed solves are returned as None. Otherwise a failed solve becomes a
         large residual (10 V), so the optimizer backs off; that is for residuals only, never for Jacobian columns."""
         out = []
-        for (_, _, _, k), m in zip(tasks, pool.map(_relax, tasks, chunksize=1)):
+        for tk, m in zip(tasks, pool.map(_relax, tasks, chunksize=1)):
+            k = tk[3]
             if m is None:
                 fails[0] += 1
                 if not raw:
@@ -189,14 +201,18 @@ def main(argv=None):
             out.append(m)
         return out
 
-    def relax(D_eff, beta, dl, k):
-        return run([(D_eff, beta, dl, k)])[0]
+    def relax(D_eff, beta, dl, k, pp=None):
+        return run([(D_eff, beta, dl, k, pp)])[0]
 
     # z = [log(D_eff/1e-9), b_1..b_nb, log(delta/1e-3) x (n*L), V0/1e-3 x n, fast...]
     #   fast 'shared': [R_f (V per A/cm2), log(tau_f/s)];  'per-pulse': [A_k/1e-3 x n, log(tau_f/s)]
     iV0 = 1 + nb + n * L
     iF = iV0 + n
     nF = {None: 0, "shared": 2, "per-pulse": n + 1}[a.fast]
+    iP = iF + nF  # porous layer: [log(L_p/1e-5), log(f_p/0.1)]
+
+    def por(z, dL=0.0, df=0.0):
+        return None if not a.porous else (1e-5 * np.exp(z[iP] + dL), 0.1 * np.exp(z[iP + 1] + df))
 
     def unpack(z):
         return (1e-9 * np.exp(z[0]), z[1:1 + nb], 1e-3 * np.exp(z[1 + nb:iV0]).reshape(n, L), 1e-3 * z[iV0:iF])
@@ -220,7 +236,7 @@ def main(argv=None):
         if key not in cache:
             cache.clear()
             D, b, dl, _ = unpack(z)
-            cache[key] = run([(D, b, dl[j], k) for j, k in enumerate(fit_pulses)])
+            cache[key] = run([(D, b, dl[j], k, por(z)) for j, k in enumerate(fit_pulses)])
         return cache[key]
 
     prior = a.beta_sd > 0 and nb > 0
@@ -244,13 +260,16 @@ def main(argv=None):
             tasks, where = [], []
             for j, k in enumerate(fit_pulses):
                 if a.fix_D is None:
-                    tasks.append((1e-9 * np.exp(z[0] + sgn * h), b, dl[j], k)); where.append((j, 0))
+                    tasks.append((1e-9 * np.exp(z[0] + sgn * h), b, dl[j], k, por(z))); where.append((j, 0))
                 for q in range(nb):
                     bp = np.array(b, float); bp[q] += sgn * h
-                    tasks.append((D, bp, dl[j], k)); where.append((j, 1 + q))
+                    tasks.append((D, bp, dl[j], k, por(z))); where.append((j, 1 + q))
                 for l in range(L):
                     dp = dl[j].copy(); dp[l] *= np.exp(sgn * h)
-                    tasks.append((D, b, dp, k)); where.append((j, 1 + nb + j * L + l))
+                    tasks.append((D, b, dp, k, por(z))); where.append((j, 1 + nb + j * L + l))
+                if a.porous:
+                    tasks.append((D, b, dl[j], k, por(z, dL=sgn * h))); where.append((j, iP))
+                    tasks.append((D, b, dl[j], k, por(z, df=sgn * h))); where.append((j, iP + 1))
             return tasks, where
 
         offs = np.concatenate([[0], np.cumsum(sizes)])
@@ -287,7 +306,8 @@ def main(argv=None):
     z0 = np.concatenate([[np.log(D_eff1 / 1e-9)], np.zeros(nb), np.tile(np.log(np.array(d0) / 1e-3), n),
                          [1e3 * float(np.median(wins[k]["V"][-20:])) for k in fit_pulses],
                          {None: [], "shared": [0.2, np.log(0.5)],
-                          "per-pulse": [1e3 * 0.2 * wins[k]["i_on"] / 1e4 for k in fit_pulses] + [np.log(0.5)]}[a.fast]])
+                          "per-pulse": [1e3 * 0.2 * wins[k]["i_on"] / 1e4 for k in fit_pulses] + [np.log(0.5)]}[a.fast],
+                         [np.log(2.0), np.log(2.0)] if a.porous else []])  # porous start: 20 um, f 0.2
     if a.init:
         P0 = pd.read_csv(a.init)
         if "holdout" in P0:
@@ -335,6 +355,10 @@ def main(argv=None):
     elif a.fast == "per-pulse":
         print("fast term: tau_f {:.3g} s (+-{:.0f}%); A_k/i_k (mV per A/cm2): ".format(np.exp(r.x[-1]), 100 * sd[-1])
               + ", ".join(f"p{k} {r.x[iF + j] / (wins[k]['i_on'] / 1e4):.0f}" for j, k in enumerate(fit_pulses)))
+    if a.porous:
+        Lp, fp = 1e-5 * np.exp(r.x[iP]), 0.1 * np.exp(r.x[iP + 1])
+        print(f"porous layer ({a.porous}): L_p {1e6 * Lp:.1f} um (+-{100 * sd[iP]:.0f}%), f_p {fp:.3f} "
+              f"(+-{100 * sd[iP + 1]:.0f}%) -> adds L_p (1/f_p - 1) = {1e6 * Lp * (1 / fp - 1):.0f} um to delta_eff")
     print(f"D_Al,0 {D_al0:.4g} m2/s " + ("(held)" if a.fix_D is not None else f"(+-{100 * sd[0]:.1f}%)") + "".join(f"   b{q + 1} {b[q]:+.3f} +- {sd[1 + q]:.3f}" for q in range(nb)))
 
     # D(x) and its band (linearised; log D is linear in z0 and the b's)
@@ -367,6 +391,12 @@ def main(argv=None):
             pv_phi = np.interp(pv, np.asarray(ds.psi(th)), np.asarray(ds.psi_grid))
         return float(thermo.phi_inv(jnp.asarray(pv_phi), a.x_b))
 
+    def deff(d, side):
+        if not a.porous or not (a.porous == "both" or a.porous == side):
+            return d
+        Lp_, fp_ = por(r.x)
+        return d + Lp_ * (1 / fp_ - 1)
+
     rows, curves = [], {}
     pb = psi_of(a.x_b)
     print(f"\n{'pulse':>5s} {'i A/cm2':>8s} {'d_c um':>7s} {'d_a um':>7s} {'x_c':>6s} {'x_a':>6s} {'V0 mV':>6s} {'rms mV':>7s}")
@@ -374,12 +404,14 @@ def main(argv=None):
     for j, k in enumerate(fit_pulses):
         w = wins[k]
         dc, da = dl[j][0], dl[j][-1]
-        x_c = x_of_psi(pb - w["i_on"] * dc / (3 * F * a.c_T * D_al0))
-        x_a = x_of_psi(pb + w["i_on"] * da / (3 * F * a.c_T * D_al0))
+        dc_eff, da_eff = deff(dc, "cathode"), deff(da, "anode")  # steady transport resistance incl. a porous layer
+        x_c = x_of_psi(pb - w["i_on"] * dc_eff / (3 * F * a.c_T * D_al0))
+        x_a = x_of_psi(pb + w["i_on"] * da_eff / (3 * F * a.c_T * D_al0))
         fj = fast_term(r.x, j, k)
         rms = 1e3 * float(np.sqrt(np.mean((m_all[j] + V0[j] + fj - w["V"]) ** 2)))
         print(f"{k:5d} {w['i_on'] / 1e4:8.3f} {1e6 * dc:7.1f} {1e6 * da:7.1f} {x_c:6.3f} {x_a:6.3f} {1e3 * V0[j]:6.2f} {rms:7.2f}")
-        rows.append(dict(pulse=k, i_A_cm2=w["i_on"] / 1e4, delta_c_m=dc, delta_a_m=da, x_c=x_c, x_a=x_a, V0=V0[j],
+        rows.append(dict(pulse=k, i_A_cm2=w["i_on"] / 1e4, delta_c_m=dc, delta_a_m=da, delta_c_eff_m=dc_eff,
+                         delta_a_eff_m=da_eff, x_c=x_c, x_a=x_a, V0=V0[j],
                          rms_mV=rms, R_ohm_sqrt=w["R_sqrt"], A_fast=fast_amp(r.x, j, k) if a.fast else 0.0))
         curves[f"p{k}_t"], curves[f"p{k}_V"], curves[f"p{k}_model"] = w["t"], w["V"], m_all[j] + V0[j] + fj
         curves[f"p{k}_info"] = np.array([w["i_on"] / 1e4, dc, da, V0[j], w["R_sqrt"], w["eta0"], w["V_on"], w["I_on"]])
@@ -397,7 +429,7 @@ def main(argv=None):
                 fh = r.x[iF] * w["i_on"] / 1e4 * np.exp(-w["t"] / tau_f)
             elif a.fast == "per-pulse":
                 fh = 1e-3 * zh[L + 1] * np.exp(-w["t"] / tau_f)
-            return (relax(D_eff, b, list(dd), k) + 1e-3 * zh[L] + fh - w["V"]) / w["sigma"]
+            return (relax(D_eff, b, list(dd), k, por(r.x)) + 1e-3 * zh[L] + fh - w["V"]) / w["sigma"]
 
         d_start = np.log(np.mean(dl, axis=0) / 1e-3)  # mean fitted delta(s) of the other pulses
         zh0 = np.concatenate([d_start, [1e3 * float(np.median(w["V"][-20:]))]]
@@ -415,11 +447,14 @@ def main(argv=None):
     stem = os.path.splitext(os.path.splitext(a.file)[0])[0]
     tag = (f"_dshape_n{nb}" + ("_asym" if a.asymmetric else "") + (f"_D{a.fix_D:.0e}" if a.fix_D is not None else "")
            + ({"shared": "_fast", "per-pulse": "_fastpp"}[a.fast] if a.fast else "")
+           + (f"_por{a.porous}" if a.porous else "")
            + (f"_ho{a.holdout}" if a.holdout else "") + a.tag)
     out = pd.DataFrame(rows)
     out["D_Al0"], out["n_beta"], out["chi2_red"], out["ssr"], out["n_par"] = D_al0, nb, chi2, ssr_data, r.x.size
     out["beta0_lnD"], out["kernel"] = np.log(D_al0), a.kernel
     out["n_par"] = int(free.sum())
+    if a.porous:
+        out["L_p_m"], out["f_p"], out["porous_side"] = por(r.x)[0], por(r.x)[1], a.porous
     out["D_fixed"] = a.fix_D is not None
     if a.fast:
         out["tau_f"] = np.exp(r.x[-1])
