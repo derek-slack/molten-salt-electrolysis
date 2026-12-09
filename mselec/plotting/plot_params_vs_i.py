@@ -151,7 +151,9 @@ def main(argv=None):
 
     # ------------------------------------------------------------------ figure 1: the note's quantities vs i
     PR = None
-    if a.procedure:
+    if a.procedure and not os.path.exists(a.procedure):
+        print(f"\n--procedure {a.procedure} not found: run elt_timeseries.py first (see the usage); plotting without it")
+    elif a.procedure:
         PR = pd.read_csv(a.procedure).set_index("pulse")
         PR = PR[np.isfinite(PR["i_A_cm2"])]
     fig, ax = plt.subplots(2, 3, figsize=(15, 8.4))
