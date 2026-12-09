@@ -6,11 +6,11 @@ fit (one row per pulse, shared D), single-pulse runs (--pulses k, one row each),
 composition-dependent D (FoKL GP) if n_beta > 0 (then the _Dx.csv next to each CSV gives D(x)). --ref "LABEL=CSV"
 draws a reference joint fit's D (dashed, in that set's colour).
 
-Figure 1 (<out>_params_vs_i.png), 2 x 3, the quantities of "Estimating K and R_Omega at each current interrupt":
-K_c and K_a (eq. 3, K = c_T D / delta for a fit); surface compositions x_c, x_a against the liquidus; R_Omega;
-eta_tot (sqrt-t intercept, eq. 5) split into eta_c and eta_a; D_Al (sec. 4.3); and each fit's rms misfit.
---procedure adds the note's own algebraic values (elt_timeseries.py: K_1 from pulse 1, K_a = K_1, K_c,j from
-eta_tot,j) as a black series. Shading: --onset lo,hi. Open markers: --phase3 pulses.
+Figure 1 (<out>_params_vs_i.png), 1 x 3, from "Estimating K and R_Omega at each current interrupt": K_c by method
+(K = c_T D(x_b) / delta_c); the measured overpotential at the interrupt eta_tot (sqrt-t intercept, eq. 5); and
+R_Omega = (V_on - eta_tot)/I. eta and R_Omega come from the fits' own windows (_curves.npz info), or from --procedure
+(elt_timeseries.py CSV) if given. Shading: --onset lo,hi. Open markers: --phase3 pulses. All per-method numbers
+(D, delta, x_c, x_a, fast term) go to <out>_params.csv.
 Figure 2 (<out>_relaxations.png): every pulse, data and each method's fit, log time; rms per method in the title.
 
 No JAX, seconds. Usage with the existing 655 C fits (from the repository root):
@@ -36,7 +36,6 @@ INK, INK2, GRID = "#1f1f1f", "#6b6b6b", "#e6e6e6"
 ONSET, BEYOND, WARN = "#fbe1d3", "#e8e8e8", "#b5450b"
 PALETTE = ["#257de0", "#f47230", "#00b894", "#c2468f"]  # fixed order (validated, all pairs); 5th refused
 MARK = ["o", "^", "D", "P"]  # "s" is the procedure note's series
-CATH_ETA, ANOD_ETA = "#257de0", "#f47230"
 
 
 def parse_pulses(spec):
@@ -76,7 +75,12 @@ def load(pattern, c_T, x_b):
         C = np.load(cp) if os.path.exists(cp) else None
         for _, r in P.iterrows():
             k = int(r["pulse"])
-            rows.append(r.to_dict())
+            r = r.to_dict()
+            if C is not None and f"p{k}_info" in C.files:  # [i, dc, da, V0, R_sqrt, eta0, V_on, I_on]
+                info = C[f"p{k}_info"]
+                r.setdefault("eta_tot_sqrt", float(info[5]))
+                r.setdefault("R_ohm_sqrt", float(info[4]))
+            rows.append(r)
             if gx is not None:
                 dx[k] = gx
             if C is not None and f"p{k}_t" in C.files:
@@ -132,7 +136,7 @@ def main(argv=None):
     onset = [float(v) for v in a.onset.split(",")] if a.onset else None
 
     cols = ["i_A_cm2", "D_xb", "delta_c_m", "delta_a_m", "K_c", "K_a", "x_c", "x_a", "V0", "A_fast", "Af_per_i",
-            "tau_f", "rms_mV", "R_ohm_sqrt", "chi2_red", "n_beta"]
+            "tau_f", "rms_mV", "eta_tot_sqrt", "R_ohm_sqrt", "chi2_red", "n_beta"]
     pd.set_option("display.width", 220)
     rows = []
     for lab, S in sets.items():
@@ -149,94 +153,64 @@ def main(argv=None):
     plt.rcParams.update({"font.size": 8.5, "axes.edgecolor": INK2, "axes.labelcolor": INK, "xtick.color": INK2,
                          "ytick.color": INK2, "axes.spines.top": False, "axes.spines.right": False})
 
-    # ------------------------------------------------------------------ figure 1: the note's quantities vs i
+    # ------------------------------------------------------------------ figure 1: K, eta, R_Omega vs i
+    # K differs by method; eta_tot (sqrt-t intercept, eq. 5) and R_Omega (sec. 4.1) are measured, so one series,
+    # taken from the method that covers the most pulses (or from --procedure if given).
     PR = None
     if a.procedure and not os.path.exists(a.procedure):
-        print(f"\n--procedure {a.procedure} not found: run elt_timeseries.py first (see the usage); plotting without it")
+        print(f"\n--procedure {a.procedure} not found: eta and R_Omega taken from the fits' own windows")
     elif a.procedure:
         PR = pd.read_csv(a.procedure).set_index("pulse")
-        PR = PR[np.isfinite(PR["i_A_cm2"])]
-    fig, ax = plt.subplots(2, 3, figsize=(15, 8.4))
-    ax = ax.ravel()
+        PR = PR.rename(columns={"eta_tot": "eta_tot_sqrt", "R_ohm": "R_ohm_sqrt"})
+    MEAS = PR if PR is not None else max((S["T"] for S in sets.values()), key=len)
+    fig, ax = plt.subplots(1, 3, figsize=(14, 4.4))
 
-    def pts(axx, T, y, color, marker, scale=1.0, open_all=False, line=True):
+    def pts(axx, T, y, color, marker, scale=1.0, open_all=False):
         i = T["i_A_cm2"].values
         v = scale * np.asarray(y, float)
         ok = np.isfinite(v)
         o = np.argsort(i[ok])
-        if line:
-            axx.plot(i[ok][o], v[ok][o], color=color, lw=1, alpha=0.5)
+        axx.plot(i[ok][o], v[ok][o], color=color, lw=1, alpha=0.5)
         for k, ii, vv in zip(T.index, i, v):
+            if not np.isfinite(vv):
+                continue
             op = open_all or k in p3
-            axx.plot(ii, vv, marker, color=color, ms=6, mfc="white" if op else color, mec=color if op else "white",
+            axx.plot(ii, vv, marker, color=color, ms=6.5, mfc="white" if op else color, mec=color if op else "white",
                      mew=1.3 if op else 0.8)
 
     for lab, S in sets.items():
-        T, c, m = S["T"], S["col"], S["mk"]
-        pts(ax[0], T, T["K_c"], c, m, 1e3)
-        pts(ax[0], T, T["K_a"], c, m, 1e3, open_all=True)
-        pts(ax[1], T, T["x_c"], c, m)
-        pts(ax[1], T, T["x_a"], c, m, open_all=True)
-        pts(ax[4], T, T["D_xb"], c, m)
-        pts(ax[5], T, T["rms_mV"], c, m)
-        if lab in refs:
-            ax[4].axhline(refs[lab], color=c, ls=(0, (4, 2)), lw=1.1)
-    if PR is not None:  # procedure note 4.4-4.5: algebraic, from eta_tot and K_a = K_1
-        pts(ax[0], PR, PR["K_c"], INK, "s", 1e3)
-        ax[0].axhline(1e3 * float(PR["K_a"].iloc[0]), color=INK, ls=":", lw=1)
-        pts(ax[1], PR, PR["x_c"], INK, "s")
-        pts(ax[1], PR, PR["x_a"], INK, "s", open_all=True)
-        pts(ax[2], PR, PR["R_ohm"], INK, "s")
-        pts(ax[3], PR, PR["eta_tot"], INK, "s", 1e3)
-        pts(ax[3], PR, PR["eta_c"].abs(), CATH_ETA, "v", 1e3)
-        pts(ax[3], PR, PR["eta_a"], ANOD_ETA, "^", 1e3)
-        ax[3].plot([], [], "v", color=CATH_ETA, label="|η_c| (cathode)")
-        ax[3].plot([], [], "^", color=ANOD_ETA, label="η_a (anode, K_a = K_1)")
-        ax[3].plot([], [], "s", color=INK, label="η_tot (√t intercept)")
-        ax[3].legend(fontsize=7.5, frameon=False, loc="upper left")
-    else:
-        T0 = next(iter(sets.values()))["T"]
-        pts(ax[2], T0, T0["R_ohm_sqrt"], INK, "s")
-        ax[3].text(0.5, 0.5, "pass --procedure (elt_timeseries.py CSV)", ha="center", va="center",
-                   transform=ax[3].transAxes, color=INK2)
-    imax = float(max([S["T"]["i_A_cm2"].max() for S in sets.values()]
-                     + ([PR["i_A_cm2"].max()] if PR is not None else [])))
-    if a.table:
-        Z = np.load(a.table, allow_pickle=True)
-        edges = [float(x) for tc, x in zip(Z["edge_T_C"], Z["edge_x"]) if abs(float(tc) - a.T_C) < 1e-6]
-        print(f"\nliquid window at {a.T_C:g} C: {edges}")
-        for xe in edges:
-            ax[1].axhline(xe, color=INK2, lw=1, ls=(0, (4, 2)))
-
-    titles = ["K_c (filled), K_a (open), eq. 3  (10⁻³ mol m⁻² s⁻¹)",
-              "surface x_c (filled), x_a (open), eq. 3; dashed: liquidus",
-              "R_Ω = (V_on − η_tot)/I, §4.1  (Ω)", "overpotential at the interrupt, eqs. 2, 5  (mV)",
-              "D_Al at x_b, §4.3  (m²/s); dashed: joint fit", "rms misfit of the relaxation fit (mV)"]
+        pts(ax[0], S["T"], S["T"]["K_c"], S["col"], S["mk"], 1e3)
+    if "eta_tot_sqrt" in MEAS:
+        pts(ax[1], MEAS, MEAS["eta_tot_sqrt"], INK, "s", 1e3)
+    if "R_ohm_sqrt" in MEAS:
+        pts(ax[2], MEAS, MEAS["R_ohm_sqrt"], INK, "s", 1e3)
+    imax = float(max([S["T"]["i_A_cm2"].max() for S in sets.values()] + [MEAS["i_A_cm2"].max()]))
+    titles = ["cathode transport coefficient K_c\n(10⁻³ mol m⁻² s⁻¹), by method",
+              "overpotential at the interrupt η_tot (mV)\nmeasured, √t intercept",
+              "ohmic resistance R_Ω (mΩ)\nmeasured, (V_on − η_tot)/I"]
     for j, axx in enumerate(ax):
-        axx.set_title(titles[j], loc="left", fontsize=9, color=INK)
+        axx.set_title(titles[j], loc="left", fontsize=10, color=INK)
         axx.grid(True, color=GRID, lw=0.5)
         axx.set_axisbelow(True)
         if onset:
             axx.axvspan(onset[0], onset[1], color=ONSET, lw=0, zorder=0)
             axx.axvspan(onset[1], imax + 0.05, color=BEYOND, lw=0, zorder=0)
+            if j == 0:
+                for x0, x1, txt in ((0, onset[0], "model valid"), (onset[0], onset[1], "onset"),
+                                    (onset[1], imax + 0.04, "film / deposits")):
+                    axx.text(0.5 * (x0 + x1), 0.98, txt, transform=axx.get_xaxis_transform(), ha="center",
+                             va="top", fontsize=7.5, color=INK2)
         axx.set_xlim(0, imax + 0.04)
-        if j >= 3:
-            axx.set_xlabel("current density (A/cm²)")
-    for j in (0, 4, 5):
-        ax[j].set_yscale("log")
-    h = [plt.Line2D([], [], marker=S["mk"], color=S["col"], ms=6, mec="white", lw=1, label=lab)
+        axx.set_xlabel("current density (A/cm²)")
+    ax[0].set_yscale("log")
+    h = [plt.Line2D([], [], marker=S["mk"], color=S["col"], ms=6.5, mec="white", lw=1, label=lab)
          for lab, S in sets.items()]
-    if PR is not None:
-        h.append(plt.Line2D([], [], marker="s", color=INK, ms=6, mec="white", lw=1,
-                            label="procedure note §4.4–4.5 (no transient fit)"))
-    h.append(plt.Line2D([], [], marker="o", ls="none", color=INK2, mfc="white", ms=6,
-                        label="open: 0.5 A/cm² holds, and anode in K, x"))
-    fig.legend(handles=h, loc="upper right", ncol=3, frameon=False, fontsize=8.5, bbox_to_anchor=(0.995, 0.995))
-    fig.suptitle(f"RUN-A, {a.T_C:g} °C: K, R_Ω, η and surface compositions per interrupt, by method"
-                 + ("\nshading: onset band, then film / deposit regime" if onset else ""),
-                 x=0.01, ha="left", fontsize=11, color=INK, y=0.995)
-    fig.tight_layout(rect=(0, 0, 1, 0.91))
-    fig.savefig(a.out + "_params_vs_i.png", dpi=160)
+    h.append(plt.Line2D([], [], marker="o", ls="none", color=INK2, mfc="white", ms=6.5, label="open: 0.5 A/cm² holds"))
+    ax[0].legend(handles=h, fontsize=7.8, frameon=False, loc="lower left")
+    fig.suptitle(f"RUN-A, {a.T_C:g} °C: transport, overpotential and resistance per interrupt",
+                 x=0.01, ha="left", fontsize=11.5, color=INK)
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.savefig(a.out + "_params_vs_i.png", dpi=170)
 
     # ------------------------------------------------------------------ figure 2: every relaxation
     allk = sorted(set().union(*[set(S["C"]) for S in sets.values()]))
