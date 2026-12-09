@@ -108,6 +108,8 @@ def main(argv=None):
     ap.add_argument("--tag", default="")
     ap.add_argument("--init", help="CSV from an earlier fit_elt_dshape run (e.g. the --n-beta 0 one): start from its "
                                    "D_Al0, per-pulse delta and V0 (and b_n where it has them)")
+    ap.add_argument("--sigma-scale", help="multiply every pulse's sigma by this, or 'auto' = sqrt(reduced chi^2) of the "
+                                          "--init fit, so the b_n prior is weighed against realistic errors")
     ap.add_argument("--workers", type=int, help="parallel forward solves (default: one per Jacobian solve, max 12; "
                                                 "each worker uses one core and ~2 GB)")
     a = ap.parse_args(argv)
@@ -126,6 +128,16 @@ def main(argv=None):
         w["R_sqrt"] = (w["V_on"] - w["eta0"]) / w["I_on"]
         wins[k] = w
     fit_pulses = [k for k in pulses_all if k != a.holdout]
+    if a.sigma_scale:
+        if a.sigma_scale == "auto":
+            if not a.init:
+                ap.error("--sigma-scale auto needs --init (it uses that fit's reduced chi^2)")
+            sc = float(np.sqrt(pd.read_csv(a.init)["chi2_red"].iloc[0]))
+        else:
+            sc = float(a.sigma_scale)
+        for w in wins.values():
+            w["sigma"] = w["sigma"] * sc
+        print(f"sigma scaled by {sc:.3g} (reduced chi^2 below is relative to the scaled sigma)", flush=True)
 
     import jax.numpy as jnp  # noqa: E402
     import transient_fit as TF  # noqa: E402

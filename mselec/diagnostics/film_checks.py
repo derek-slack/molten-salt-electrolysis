@@ -114,17 +114,18 @@ def main(argv=None):
     if "holdout" in P:
         P = P[P["holdout"] != True]  # noqa: E712
     D0 = float(P["D_Al0"].iloc[0])
-    dbar = float(P["delta_c_m"].mean())
+    dbar = float(P["delta_c_m"].mean())  # cathode layer (= anode layer in a symmetric fit)
+    dbar_a = float(P["delta_a_m"].mean()) if "delta_a_m" in P else dbar
     fitted = P.set_index("pulse")
 
     print(f"table x {th.x[0]:.4f}-{th.x[-1]:.4f}; liquid window at {a.T_C:g} C: "
           f"x_lo {x_lo:.4f} (cathode side), x_hi {x_hi:.4f} (anode side)"
           + ("" if ed else "   [no edges in the table: pass --edges-table]"))
     print(f"Gamma at the edges: {th.Gamma(x_lo):.3g} (low), {th.Gamma(x_hi):.3g} (high); at x_b {th.Gamma(a.x_b):.3g}")
-    k_i = 3 * F * a.c_T * D0 / dbar  # A/m^2 per unit Phi
-    i_c = k_i * (pb - th.Phi(x_lo)) / 1e4
-    i_a = k_i * (th.Phi(x_hi) - pb) / 1e4
-    print(f"constant-D fit: D_Al,0 {D0:.4g} m2/s, mean delta {1e6 * dbar:.1f} um -> surface reaches the liquidus at "
+    i_c = 3 * F * a.c_T * D0 / dbar * (pb - th.Phi(x_lo)) / 1e4  # A/cm2
+    i_a = 3 * F * a.c_T * D0 / dbar_a * (th.Phi(x_hi) - pb) / 1e4
+    print(f"constant-D fit: D_Al,0 {D0:.4g} m2/s, mean delta_c {1e6 * dbar:.1f} um, delta_a {1e6 * dbar_a:.1f} um "
+          f"-> surface reaches the liquidus at "
           f"i = {i_c:.4f} A/cm2 (cathode), {i_a:.4f} A/cm2 (anode)\n")
 
     d = pd.read_csv(a.file)
@@ -133,8 +134,8 @@ def main(argv=None):
         t, V, i_on, V_end = relaxation(d[d.pulse == k], a.area)
         if len(t) < 50 or not np.isfinite(i_on) or i_on <= 0:
             continue
-        dphi = i_on * dbar / (3 * F * a.c_T * D0)
-        x_c, x_a = th.x_of_Phi(pb - dphi), th.x_of_Phi(pb + dphi)
+        x_c = th.x_of_Phi(pb - i_on * dbar / (3 * F * a.c_T * D0))
+        x_a = th.x_of_Phi(pb + i_on * dbar_a / (3 * F * a.c_T * D0))
         tb, Vb = log_binned(t, V - V_end)
         rate = -np.gradient(Vb, np.log(tb))
         ok = tb < 0.5 * tb.max()  # the rate peak before the tail of the rest
@@ -150,6 +151,7 @@ def main(argv=None):
         rows.append(dict(pulse=k, i_A_cm2=i_on / 1e4, x_c=x_c, x_a=x_a,
                          x_c_fit=fitted.loc[k, "x_c"] if k in fitted.index else np.nan,
                          frac_c=(pb - th.Phi(x_c)) / (pb - th.Phi(x_lo)) if np.isfinite(x_c) else np.nan,
+                         frac_a=(th.Phi(x_a) - pb) / (th.Phi(x_hi) - pb) if np.isfinite(x_a) else np.nan,
                          eta_rest_mV=1e3 * float(Vb[0]), early_slope_mV=1e3 * s_early, t_peak_s=t_peak,
                          status=status, flags="; ".join(flag)))
         curves[k] = (tb, Vb, rate, i_on / 1e4)
