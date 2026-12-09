@@ -81,7 +81,7 @@ class TransientModel:
     """
 
     def __init__(self, x_gamma, gamma, T_C, x_b, area, c_T, t_al, n_z=41, t_end=120.0, offset=False,
-                 rtol=1e-9, atol=1e-13, state_scale=1e-3, asymmetric=False, transport=None):
+                 rtol=1e-7, atol=1e-10, state_scale=1e-3, asymmetric=False, transport=None, max_steps=20_000):
         self.cell = E.Cell(E.JaxThermo(x_gamma, gamma), n_z, transport=transport)
         self.consts = {"x_b": x_b, "T": T_C + 273.15, "c_T": c_T, "k_cell": 10.0, "R_leads": 0.05,
                        "i_on": 0.0, "area": area, "t_fixed": t_al, "S": state_scale}
@@ -90,7 +90,12 @@ class TransientModel:
             self.params += transport.names()
         t_nodes = np.concatenate([[0.0], np.geomspace(5e-3, t_end, 120)])
         self.net = E.build(self.cell, t_nodes, self.consts, _BuildArgs(offset, asymmetric))
-        self.fs = ForwardSolver(self.net, rtol=rtol, atol=atol)
+        # Tolerances: states are U = (x - x_b)/S, and x near 0.44 is resolved only to ~5.6e-17 in float64, so U to
+        # ~5.6e-14 (S = 1e-3). atol must stay well above that: at atol 1e-13 the error estimate late in a relaxation
+        # is round-off, steps are accepted or rejected at random (~57% rejected) and solves take 58k steps or fail
+        # at max_steps, unpredictably under 1e-5 parameter changes (diag_solver.py). rtol 1e-7 / atol 1e-10 changes
+        # V by < 1e-3 mV and takes ~100 steps. max_steps is a guard: a misbehaving solve fails fast.
+        self.fs = ForwardSolver(self.net, rtol=rtol, atol=atol, max_steps=max_steps)
         self.T_C, self.x_b, self.area = T_C, x_b, area
 
         def predict(theta, i_on, t_all):
