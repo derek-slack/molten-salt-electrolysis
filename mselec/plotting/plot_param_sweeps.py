@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "diagnostics")))
-from saltdb.diagnostics.film_checks import Thermo, edges_at  # noqa: E402
+from film_checks import Thermo, edges_at  # noqa: E402
 
 F, RG = 96485.33212, 8.314462618
 CATH, ANOD = "#257de0", "#f47230"
