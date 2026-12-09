@@ -206,7 +206,7 @@ def main(argv=None):
     h = [plt.Line2D([], [], marker=S["mk"], color=S["col"], ms=6.5, mec="white", lw=1, label=lab)
          for lab, S in sets.items()]
     h.append(plt.Line2D([], [], marker="o", ls="none", color=INK2, mfc="white", ms=6.5, label="open: 0.5 A/cm² holds"))
-    ax[0].legend(handles=h, fontsize=7.8, frameon=False, loc="lower left")
+    ax[0].legend(handles=h, fontsize=7.8, frameon=False, loc="lower right")
     fig.suptitle(f"RUN-A, {a.T_C:g} °C: transport, overpotential and resistance per interrupt",
                  x=0.01, ha="left", fontsize=11.5, color=INK)
     fig.tight_layout(rect=(0, 0, 1, 0.94))
