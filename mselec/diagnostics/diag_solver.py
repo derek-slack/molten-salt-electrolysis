@@ -39,7 +39,11 @@ os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_here = os.path.dirname(os.path.abspath(__file__))
+for _p in (os.path.join(_here, "..", "electrochem"), _here):  # works from saltdb/diagnostics or saltdb/electrochem
+    if os.path.isfile(os.path.join(_p, "fit_elt.py")):
+        sys.path.insert(0, os.path.abspath(_p))
+        break
 from fit_elt import parse_pulses, window_arrays  # noqa: E402
 
 VARIANTS = ["base", "D+", "D-", "d+", "d-", "rtol7", "rtol6", "kv3", "smooth"]
