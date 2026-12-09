@@ -108,6 +108,10 @@ def main(argv=None):
     ap.add_argument("--tag", default="")
     ap.add_argument("--init", help="CSV from an earlier fit_elt_dshape run (e.g. the --n-beta 0 one): start from its "
                                    "D_Al0, per-pulse delta and V0 (and b_n where it has them)")
+    ap.add_argument("--fix-D", type=float, help="hold D_Al,0 at this value (m2/s) instead of fitting it (profile scans)")
+    ap.add_argument("--fast", choices=["shared", "per-pulse"],
+                    help="add a fast relaxation A_k exp(-t/tau_f) to every pulse, tau_f shared: 'shared' A_k = R_f i_k "
+                         "(R_f in V per A/cm2), 'per-pulse' A_k free (tests proportionality to current)")
     ap.add_argument("--sigma-scale", help="multiply every pulse's sigma by this, or 'auto' = sqrt(reduced chi^2) of the "
                                           "--init fit, so the b_n prior is weighed against realistic errors")
     ap.add_argument("--workers", type=int, help="parallel forward solves (default: one per Jacobian solve, max 12; "
@@ -188,10 +192,26 @@ def main(argv=None):
     def relax(D_eff, beta, dl, k):
         return run([(D_eff, beta, dl, k)])[0]
 
-    # z = [log(D_eff/1e-9), b_1..b_nb, log(delta/1e-3) x (n*L), V0/1e-3 x n]
+    # z = [log(D_eff/1e-9), b_1..b_nb, log(delta/1e-3) x (n*L), V0/1e-3 x n, fast...]
+    #   fast 'shared': [R_f (V per A/cm2), log(tau_f/s)];  'per-pulse': [A_k/1e-3 x n, log(tau_f/s)]
+    iV0 = 1 + nb + n * L
+    iF = iV0 + n
+    nF = {None: 0, "shared": 2, "per-pulse": n + 1}[a.fast]
+
     def unpack(z):
-        return (1e-9 * np.exp(z[0]), z[1:1 + nb], 1e-3 * np.exp(z[1 + nb:1 + nb + n * L]).reshape(n, L),
-                1e-3 * z[1 + nb + n * L:])
+        return (1e-9 * np.exp(z[0]), z[1:1 + nb], 1e-3 * np.exp(z[1 + nb:iV0]).reshape(n, L), 1e-3 * z[iV0:iF])
+
+    def fast_amp(z, j, k):
+        if a.fast == "shared":
+            return z[iF] * wins[k]["i_on"] / 1e4
+        return 1e-3 * z[iF + j]
+
+    def fast_term(z, j, k, t=None):
+        """V_fast(t) for pulse k (index j); zero without --fast."""
+        t = wins[k]["t"] if t is None else t
+        if not a.fast:
+            return np.zeros_like(t)
+        return fast_amp(z, j, k) * np.exp(-t / np.exp(z[-1]))
 
     cache = {}
 
@@ -208,7 +228,7 @@ def main(argv=None):
     def resid(z):
         _, b, _, V0 = unpack(z)
         m = base(z)
-        r = [(m[j] + V0[j] - wins[k]["V"]) / wins[k]["sigma"] for j, k in enumerate(fit_pulses)]
+        r = [(m[j] + V0[j] + fast_term(z, j, k) - wins[k]["V"]) / wins[k]["sigma"] for j, k in enumerate(fit_pulses)]
         if prior:
             r.append(np.asarray(b) / a.beta_sd)
         return np.concatenate(r)
@@ -223,7 +243,8 @@ def main(argv=None):
         def fd_tasks(sgn):  # every finite-difference solve of this Jacobian (step sgn*h), submitted together
             tasks, where = [], []
             for j, k in enumerate(fit_pulses):
-                tasks.append((1e-9 * np.exp(z[0] + sgn * h), b, dl[j], k)); where.append((j, 0))
+                if a.fix_D is None:
+                    tasks.append((1e-9 * np.exp(z[0] + sgn * h), b, dl[j], k)); where.append((j, 0))
                 for q in range(nb):
                     bp = np.array(b, float); bp[q] += sgn * h
                     tasks.append((D, bp, dl[j], k)); where.append((j, 1 + q))
@@ -249,7 +270,14 @@ def main(argv=None):
             J[offs[j]:offs[j + 1], col] = (mv - m[j]) / (sgn * h) / wins[k]["sigma"]
         row = int(offs[-1])
         for j, k in enumerate(fit_pulses):
-            J[offs[j]:offs[j + 1], 1 + nb + n * L + j] = 1e-3 / wins[k]["sigma"]
+            J[offs[j]:offs[j + 1], iV0 + j] = 1e-3 / wins[k]["sigma"]
+            if a.fast:  # analytic columns of the fast term
+                t, sg, tau = wins[k]["t"], wins[k]["sigma"], np.exp(z[-1])
+                e = np.exp(-t / tau)
+                col = iF if a.fast == "shared" else iF + j
+                scale = wins[k]["i_on"] / 1e4 if a.fast == "shared" else 1e-3
+                J[offs[j]:offs[j + 1], col] = scale * e / sg
+                J[offs[j]:offs[j + 1], -1] = fast_amp(z, j, k) * e * (t / tau) / sg
         if prior:
             for q in range(nb):
                 J[row + q, 1 + q] = 1.0 / a.beta_sd
@@ -257,7 +285,9 @@ def main(argv=None):
 
     d0 = [delta1] if L == 1 else [delta1 * 1.25, delta1 * 0.75]
     z0 = np.concatenate([[np.log(D_eff1 / 1e-9)], np.zeros(nb), np.tile(np.log(np.array(d0) / 1e-3), n),
-                         [1e3 * float(np.median(wins[k]["V"][-20:])) for k in fit_pulses]])
+                         [1e3 * float(np.median(wins[k]["V"][-20:])) for k in fit_pulses],
+                         {None: [], "shared": [0.2, np.log(0.5)],
+                          "per-pulse": [1e3 * 0.2 * wins[k]["i_on"] / 1e4 for k in fit_pulses] + [np.log(0.5)]}[a.fast]])
     if a.init:
         P0 = pd.read_csv(a.init)
         if "holdout" in P0:
@@ -271,21 +301,41 @@ def main(argv=None):
             if k in P0.index:
                 dk = [P0.loc[k, "delta_c_m"]] if L == 1 else [P0.loc[k, "delta_c_m"], P0.loc[k, "delta_a_m"]]
                 z0[1 + nb + j * L:1 + nb + (j + 1) * L] = np.log(np.asarray(dk, float) / 1e-3)
-                z0[1 + nb + n * L + j] = 1e3 * float(P0.loc[k, "V0"])
+                z0[iV0 + j] = 1e3 * float(P0.loc[k, "V0"])
         print(f"starting from {a.init}", flush=True)
+    if a.fix_D is not None:
+        z0[0] = np.log(a.fix_D * (1 - t_al) / 1e-9)
+        print(f"D_Al,0 held at {a.fix_D:.3g} m2/s", flush=True)
+    free = np.ones(z0.size, bool)
+    free[0] = a.fix_D is None
+
+    def full(zf):
+        z = z0.copy()
+        z[free] = zf
+        return z
     t0 = time.time()
-    r = least_squares(resid, z0, jac=jac, x_scale="jac", verbose=2)
+    r = least_squares(lambda zf: resid(full(zf)), z0[free], jac=lambda zf: jac(full(zf))[:, free], x_scale="jac",
+                      verbose=2)
+    Jf = np.zeros((r.jac.shape[0], z0.size))
+    Jf[:, free] = r.jac
+    r.x, r.jac = full(r.x), Jf
     D_eff, b, dl, V0 = unpack(r.x)
     ndata = sum(len(wins[k]["t"]) for k in fit_pulses)
     ssr_data = float(np.sum(r.fun[:ndata] ** 2))
-    chi2 = ssr_data / (ndata - r.x.size)
+    chi2 = ssr_data / (ndata - int(free.sum()))
     cov = np.linalg.pinv(r.jac.T @ r.jac) * chi2
     sd = np.sqrt(np.diag(cov))
     D_al0 = D_eff / (1 - t_al)
     print(f"\n{r.nfev} evaluations, {time.time() - t0:.0f} s, {fails[0]} failed solves "
           f"({jac_zero[0]} Jacobian entries left at zero after failing both ways); {r.message}")
-    print(f"data: sum of squares {ssr_data:.1f} over {ndata} points, {r.x.size} parameters, reduced chi^2 {chi2:.1f}")
-    print(f"D_Al,0 {D_al0:.4g} m2/s (+-{100 * sd[0]:.1f}%)" + "".join(f"   b{q + 1} {b[q]:+.3f} +- {sd[1 + q]:.3f}" for q in range(nb)))
+    print(f"data: sum of squares {ssr_data:.1f} over {ndata} points, {int(free.sum())} parameters, reduced chi^2 {chi2:.1f}")
+    if a.fast == "shared":
+        print(f"fast term: R_f {1e3 * r.x[iF]:.1f} mV per A/cm2 (+-{1e3 * sd[iF]:.1f}), tau_f {np.exp(r.x[-1]):.3g} s "
+              f"(+-{100 * sd[-1]:.0f}%)")
+    elif a.fast == "per-pulse":
+        print("fast term: tau_f {:.3g} s (+-{:.0f}%); A_k/i_k (mV per A/cm2): ".format(np.exp(r.x[-1]), 100 * sd[-1])
+              + ", ".join(f"p{k} {r.x[iF + j] / (wins[k]['i_on'] / 1e4):.0f}" for j, k in enumerate(fit_pulses)))
+    print(f"D_Al,0 {D_al0:.4g} m2/s " + ("(held)" if a.fix_D is not None else f"(+-{100 * sd[0]:.1f}%)") + "".join(f"   b{q + 1} {b[q]:+.3f} +- {sd[1 + q]:.3f}" for q in range(nb)))
 
     # D(x) and its band (linearised; log D is linear in z0 and the b's)
     xs = np.round(np.arange(0.36, 0.5001, 0.01), 3)
@@ -326,24 +376,33 @@ def main(argv=None):
         dc, da = dl[j][0], dl[j][-1]
         x_c = x_of_psi(pb - w["i_on"] * dc / (3 * F * a.c_T * D_al0))
         x_a = x_of_psi(pb + w["i_on"] * da / (3 * F * a.c_T * D_al0))
-        rms = 1e3 * float(np.sqrt(np.mean((m_all[j] + V0[j] - w["V"]) ** 2)))
+        fj = fast_term(r.x, j, k)
+        rms = 1e3 * float(np.sqrt(np.mean((m_all[j] + V0[j] + fj - w["V"]) ** 2)))
         print(f"{k:5d} {w['i_on'] / 1e4:8.3f} {1e6 * dc:7.1f} {1e6 * da:7.1f} {x_c:6.3f} {x_a:6.3f} {1e3 * V0[j]:6.2f} {rms:7.2f}")
         rows.append(dict(pulse=k, i_A_cm2=w["i_on"] / 1e4, delta_c_m=dc, delta_a_m=da, x_c=x_c, x_a=x_a, V0=V0[j],
-                         rms_mV=rms, R_ohm_sqrt=w["R_sqrt"]))
-        curves[f"p{k}_t"], curves[f"p{k}_V"], curves[f"p{k}_model"] = w["t"], w["V"], m_all[j] + V0[j]
+                         rms_mV=rms, R_ohm_sqrt=w["R_sqrt"], A_fast=fast_amp(r.x, j, k) if a.fast else 0.0))
+        curves[f"p{k}_t"], curves[f"p{k}_V"], curves[f"p{k}_model"] = w["t"], w["V"], m_all[j] + V0[j] + fj
         curves[f"p{k}_info"] = np.array([w["i_on"] / 1e4, dc, da, V0[j], w["R_sqrt"], w["eta0"], w["V_on"], w["I_on"]])
 
     if a.holdout:
         k = a.holdout
         w = wins[k]
 
-        def res_h(zh):  # zh = [log(delta/1e-3) x L, V0/1e-3]; D(Phi) and the other pulses' fit fixed
+        tau_f = np.exp(r.x[-1]) if a.fast else 1.0
+
+        def res_h(zh):  # zh = [log(delta/1e-3) x L, V0/1e-3, (A/1e-3 if per-pulse fast)]; shared parameters fixed
             dd = 1e-3 * np.exp(zh[:L])
-            return (relax(D_eff, b, list(dd), k) + 1e-3 * zh[L] - w["V"]) / w["sigma"]
+            fh = 0.0
+            if a.fast == "shared":
+                fh = r.x[iF] * w["i_on"] / 1e4 * np.exp(-w["t"] / tau_f)
+            elif a.fast == "per-pulse":
+                fh = 1e-3 * zh[L + 1] * np.exp(-w["t"] / tau_f)
+            return (relax(D_eff, b, list(dd), k) + 1e-3 * zh[L] + fh - w["V"]) / w["sigma"]
 
         d_start = np.log(np.mean(dl, axis=0) / 1e-3)  # mean fitted delta(s) of the other pulses
-        rh = least_squares(res_h, np.concatenate([d_start, [1e3 * float(np.median(w["V"][-20:]))]]),
-                           diff_step=1e-6, x_scale="jac")
+        zh0 = np.concatenate([d_start, [1e3 * float(np.median(w["V"][-20:]))]]
+                             + ([[float(np.mean(r.x[iF:iF + n]))]] if a.fast == "per-pulse" else []))
+        rh = least_squares(res_h, zh0, diff_step=1e-6, x_scale="jac")
         rms_h = 1e3 * w["sigma"] * float(np.sqrt(np.mean(rh.fun ** 2)))
         dh = 1e-3 * np.exp(rh.x[:L])
         print(f"\nholdout pulse {k}: shared D(Phi) fixed, delta(s) and V0 refitted -> rms {rms_h:.2f} mV "
@@ -354,10 +413,18 @@ def main(argv=None):
         curves[f"p{k}_holdout"] = np.array([1.0])
 
     stem = os.path.splitext(os.path.splitext(a.file)[0])[0]
-    tag = f"_dshape_n{nb}" + ("_asym" if a.asymmetric else "") + (f"_ho{a.holdout}" if a.holdout else "") + a.tag
+    tag = (f"_dshape_n{nb}" + ("_asym" if a.asymmetric else "") + (f"_D{a.fix_D:.0e}" if a.fix_D is not None else "")
+           + ({"shared": "_fast", "per-pulse": "_fastpp"}[a.fast] if a.fast else "")
+           + (f"_ho{a.holdout}" if a.holdout else "") + a.tag)
     out = pd.DataFrame(rows)
     out["D_Al0"], out["n_beta"], out["chi2_red"], out["ssr"], out["n_par"] = D_al0, nb, chi2, ssr_data, r.x.size
     out["beta0_lnD"], out["kernel"] = np.log(D_al0), a.kernel
+    out["n_par"] = int(free.sum())
+    out["D_fixed"] = a.fix_D is not None
+    if a.fast:
+        out["tau_f"] = np.exp(r.x[-1])
+        if a.fast == "shared":
+            out["R_f_V_per_Acm2"] = r.x[iF]
     for q in range(nb):
         out[f"b{q + 1}"], out[f"b{q + 1}_sd"] = b[q], sd[1 + q]
     out.to_csv(stem + tag + ".csv", index=False, float_format="%.6g")
