@@ -193,7 +193,7 @@ class FilmCell:
 
 
 # --------------------------------------------------------------------------------------------------- simulation
-def simulate(cell, segments, y0, p, log=None):
+def simulate(cell, segments, y0, p, log=None, t_ref=0.0):
     """segments: [(t_a, t_b, i)], contiguous. Returns dict of arrays over time, plus switch events."""
     mode, y = "liquid", np.asarray(y0, float)
     out = {k: [] for k in ("t", "V", "x_metal", "h", "mode")}
@@ -236,7 +236,7 @@ def simulate(cell, segments, y0, p, log=None):
             t_sw, y_sw = float(ts2[k]), ys2[k]
             events.append((t_sw, "nucleation" if mode == "liquid" else "film gone"))
             if log:
-                log(f"  t {t_sw:9.1f} s: {events[-1][1]} (i {i / 1e4:.3f} A/cm2)")
+                log(f"  t {t_sw - t_ref:9.1f} s: {events[-1][1]} (i {i / 1e4:.3f} A/cm2)")
             y = cell.nucleate(y_sw, p) if mode == "liquid" else cell.remove_film(y_sw)
             mode = "film" if mode == "liquid" else "liquid"
             t, n_sw = t_sw, n_sw + 1
@@ -377,6 +377,7 @@ def main(argv=None):
     nxt = [k for k in stars.index if k > pulses[-1]]
     t1 = float(stars[nxt[0]]) - 1.0 if nxt else float(full.t_abs.max())
     segs = current_segments(full, t0 - 5.0, t1, a.area)
+    segs_all = current_segments(full, t0 - 5.0, float(full.t_abs.max()), a.area)  # for the pulse windows
     i_start = [s for s in segs if s[0] <= t0 - 0.5 <= s[1]][0][2]
     segs = [(max(s[0], t0), s[1], s[2]) for s in segs if s[1] > t0]
     segs[0] = (t0, segs[0][1], 0.0) if segs[0][2] != 0.0 and segs[0][1] - t0 < 1.0 else segs[0]
@@ -388,11 +389,19 @@ def main(argv=None):
     print(f"current schedule from pulse {k0}'s interrupt ({len(segs)} segments, {(t1 - t0) / 60:.0f} min):")
     for s in segs:
         print(f"  {s[0] - t0:8.1f} - {s[1] - t0:8.1f} s   i {s[2] / 1e4:.3f} A/cm2")
-    W = {k: pulse_windows(full, stars, k, a.area, segs) for k in pulses}
+    t_sim_end = segs[-1][1]
+    W = {k: pulse_windows(full, stars, k, a.area, segs_all) for k in pulses}
+    for k in pulses:  # a rest is compared only as far as the simulation runs
+        w = W[k]
+        if w["t_rest1"] > t_sim_end:
+            w["t_rest1"] = t_sim_end
+            tr_, Vr = w["rest"]
+            m = w["t_star"] + tr_ < t_sim_end - 0.1
+            w["rest"] = (tr_[m], Vr[m])
 
     def run(pp, verbose=False):
         y0 = cell.steady(i_start, pp)
-        return simulate(cell, segs, y0, pp, log=print if verbose else None)
+        return simulate(cell, segs, y0, pp, log=print if verbose else None, t_ref=t0)
 
     def rest_resid(res):
         r_all, info = [], {}
