@@ -103,7 +103,7 @@ def main(argv=None):
     ap.add_argument("--beta-sd", type=float, default=1.0, help="prior sd of each b_n (GP prior); 0 = no prior")
     ap.add_argument("--x-domain", default="0.37,0.50", help="x range mapped to u in [0, 1] (g constant outside)")
     ap.add_argument("--asymmetric", action="store_true", help="delta_c and delta_a per pulse")
-    ap.add_argument("--holdout", type=int, help="pulse left out of the shared fit and predicted")
+    ap.add_argument("--holdout", help="pulse(s) left out of the shared fit and predicted, e.g. 5 or 5-6 or 5,7")
     ap.add_argument("--kernel", choices=["bernoulli", "cubic"], default="bernoulli", help="FoKL basis")
     ap.add_argument("--t-start", type=float, default=0.05)
     ap.add_argument("--bin", type=int, default=25)
@@ -142,7 +142,10 @@ def main(argv=None):
         w["eta0"], _ = sqrt_t_eta(g, 0.1, 0.5)
         w["R_sqrt"] = (w["V_on"] - w["eta0"]) / w["I_on"]
         wins[k] = w
-    fit_pulses = [k for k in pulses_all if k != a.holdout]
+    holdouts = parse_pulses(a.holdout) if a.holdout else []
+    if set(holdouts) - set(pulses_all):
+        ap.error(f"--holdout {a.holdout} must be within --pulses {a.pulses}")
+    fit_pulses = [k for k in pulses_all if k not in holdouts]
     if a.sigma_scale:
         if a.sigma_scale == "auto":
             if not a.init:
@@ -416,8 +419,7 @@ def main(argv=None):
         curves[f"p{k}_t"], curves[f"p{k}_V"], curves[f"p{k}_model"] = w["t"], w["V"], m_all[j] + V0[j] + fj
         curves[f"p{k}_info"] = np.array([w["i_on"] / 1e4, dc, da, V0[j], w["R_sqrt"], w["eta0"], w["V_on"], w["I_on"]])
 
-    if a.holdout:
-        k = a.holdout
+    for k in holdouts:
         w = wins[k]
 
         tau_f = np.exp(r.x[-1]) if a.fast else 1.0
@@ -439,7 +441,8 @@ def main(argv=None):
         dh = 1e-3 * np.exp(rh.x[:L])
         print(f"\nholdout pulse {k}: shared D(Phi) fixed, delta(s) and V0 refitted -> rms {rms_h:.2f} mV "
               f"(delta_c {1e6 * dh[0]:.1f} um, delta_a {1e6 * dh[-1]:.1f} um)")
-        rows.append(dict(pulse=k, holdout=True, rms_mV=rms_h, delta_c_m=dh[0], delta_a_m=dh[-1]))
+        rows.append(dict(pulse=k, holdout=True, i_A_cm2=w["i_on"] / 1e4, rms_mV=rms_h, delta_c_m=dh[0],
+                         delta_a_m=dh[-1], R_ohm_sqrt=w["R_sqrt"]))
         curves[f"p{k}_t"], curves[f"p{k}_V"] = w["t"], w["V"]
         curves[f"p{k}_model"] = w["V"] + w["sigma"] * rh.fun  # prediction with D(Phi) from the other pulses
         curves[f"p{k}_holdout"] = np.array([1.0])
@@ -448,7 +451,7 @@ def main(argv=None):
     tag = (f"_dshape_n{nb}" + ("_asym" if a.asymmetric else "") + (f"_D{a.fix_D:.0e}" if a.fix_D is not None else "")
            + ({"shared": "_fast", "per-pulse": "_fastpp"}[a.fast] if a.fast else "")
            + (f"_por{a.porous}" if a.porous else "")
-           + (f"_ho{a.holdout}" if a.holdout else "") + a.tag)
+           + ("_ho" + "-".join(map(str, holdouts)) if holdouts else "") + a.tag)
     out = pd.DataFrame(rows)
     out["D_Al0"], out["n_beta"], out["chi2_red"], out["ssr"], out["n_par"] = D_al0, nb, chi2, ssr_data, r.x.size
     out["beta0_lnD"], out["kernel"] = np.log(D_al0), a.kernel
