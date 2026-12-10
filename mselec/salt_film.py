@@ -114,7 +114,7 @@ class FilmCell:
             adv = -(hdot / delta) * (x[2:] - x[:-2]) / (2 * self.ds)
             return jnp.concatenate([jnp.zeros(1), dx_int + adv]), Nf[-1]
         div_el = (iz / (3 * F) - Nf[-1]) / (0.5 * self.ds)
-        return jnp.concatenate([jnp.zeros(1), dx_int, -div_el / (p["c_T"] * delta)])
+        return jnp.concatenate([jnp.zeros(1), dx_int, jnp.atleast_1d(-div_el / (p["c_T"] * delta))])
 
     def unpack(self, mode, y):
         nl, nf = self.nl, self.nf
@@ -380,6 +380,11 @@ def main(argv=None):
     i_start = [s for s in segs if s[0] <= t0 - 0.5 <= s[1]][0][2]
     segs = [(max(s[0], t0), s[1], s[2]) for s in segs if s[1] > t0]
     segs[0] = (t0, segs[0][1], 0.0) if segs[0][2] != 0.0 and segs[0][1] - t0 < 1.0 else segs[0]
+    ts_last = float(stars[pulses[-1]])  # stop at the end of the last pulse's rest (the next hold's start)
+    nxt_on = [s for s in segs if s[0] >= ts_last and s[2] != 0.0]
+    if nxt_on:
+        segs = [s for s in segs if s[0] < nxt_on[0][0]]
+    segs = [s for s in segs if s[1] - s[0] > 1e-6]
     print(f"current schedule from pulse {k0}'s interrupt ({len(segs)} segments, {(t1 - t0) / 60:.0f} min):")
     for s in segs:
         print(f"  {s[0] - t0:8.1f} - {s[1] - t0:8.1f} s   i {s[2] / 1e4:.3f} A/cm2")
