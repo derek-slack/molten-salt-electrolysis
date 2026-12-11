@@ -6,7 +6,10 @@ should show as voltage events during the hold: sharp rises when area is blocked,
 crust clears. Predictions: no events below i_lim (pulses 1-5), events just above it, a cycle time that shortens with
 current, and quiet again once dendrites reach past the boundary layer.
 
-Per pulse, the hold (constant current, first --skip s dropped) is detrended with a running median (--window s), and:
+Per pulse, the hold (constant current, first --skip s dropped) is first checked for instrument noise: the ADC step
+(quantum_mV), the raw sd, the current ripple (sd_I_mA) and the sample-to-sample coupling of V to I (corr_dVdI, and
+R_hf_ohm, the slope dV/dI). The hold is then averaged in --bin s bins, the current-coupled part R_hf (I - median I) is
+removed, it is detrended with a running median (--window s), and:
   sd_hold, sd_rest      fluctuation sd of the hold, and of the late rest as the instrument / bath noise floor
   ratio                 sd_hold / sd_rest (1 = no excess fluctuation)
   up_per_min, down_per_min, jump_mV
@@ -38,6 +41,16 @@ def mad_sd(v):
     v = np.asarray(v, float)
     v = v[np.isfinite(v)]
     return 1.4826 * float(np.median(np.abs(v - np.median(v)))) if len(v) else np.nan
+
+
+def bin_mean(t, V, width):
+    """Means of V in consecutive bins of width s."""
+    if width <= 0:
+        return t, V
+    idx = np.floor((t - t[0]) / width).astype(int)
+    n = np.bincount(idx)
+    keep = n > 0
+    return (np.bincount(idx, t)[keep] / n[keep], np.bincount(idx, V)[keep] / n[keep])
 
 
 def detrend(t, V, window):
@@ -98,6 +111,7 @@ def pulse_hold(g, area, skip):
     t_stop = (float(back.t_rel.min()) if len(back) else float(post.t_rel.max())) - 0.2
     r = post[(post.t_rel >= max(0.5 * t_stop, t_stop - 120)) & (post.t_rel <= t_stop)]  # late rest: noise floor
     return dict(i=I_on / area / 1e4, hold_s=-t_start, complete=complete, th=h.t_rel.values, Vh=h.V.values,
+                Ih=h.I.abs().values,
                 tr=r.t_rel.values, Vr=r.V.values)
 
 
@@ -108,7 +122,9 @@ def main(argv=None):
     ap.add_argument("--pulses", help="e.g. 1-14 (default: all)")
     ap.add_argument("--skip", type=float, default=20.0, help="s dropped at the start of each hold (transient)")
     ap.add_argument("--window", type=float, default=20.0, help="running-median window for the trend (s)")
-    ap.add_argument("--k", type=float, default=5.0, help="step threshold, in robust sd of the rest's changes")
+    ap.add_argument("--k", type=float, default=5.0, help="step threshold, in robust sd of the rest's binned changes")
+    ap.add_argument("--bin", type=float, default=1.0, help="bin width (s) before the fluctuation metrics: removes the "
+                                                           "sample-rate (instrument) noise; 0 = raw samples")
     ap.add_argument("--i-lim", help="lo,hi limiting-current band to shade (A/cm2)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
@@ -129,22 +145,40 @@ def main(argv=None):
             print(f"pulse {k}: hold too short in the file, skipped")
             continue
         dt = float(np.median(np.diff(th)))
-        xh, trend = detrend(th, Vh, a.window)
-        xr, _ = detrend(w["tr"], w["Vr"], a.window) if len(w["tr"]) > 50 else (np.array([np.nan]), None)
-        sd_r = mad_sd(np.diff(w["Vr"])) / np.sqrt(2) if len(w["Vr"]) > 50 else np.nan  # per-sample noise
-        thr = a.k * (mad_sd(np.diff(w["Vr"])) if len(w["Vr"]) > 50 else mad_sd(np.diff(Vh)))
-        up, down = steps(th, np.diff(Vh), thr)
-        minutes = (th[-1] - th[0]) / 60
+        Ih = w["Ih"]
+        dVr = np.diff(Vh)
+        quantum = float(np.min(np.abs(dVr[dVr != 0]))) if np.any(dVr != 0) else np.nan
+        # fast V-I coupling (sample to sample): current ripple x resistance is instrumental, not the electrode
+        dI = np.diff(Ih)
+        R_hf = float(np.dot(dI, dVr) / np.dot(dI, dI)) if np.dot(dI, dI) > 0 else 0.0
+        corr = float(np.corrcoef(dI, dVr)[0, 1]) if np.std(dI) > 0 and np.std(dVr) > 0 else np.nan
+        # bin to --bin s (removes sample-rate noise), remove the current-coupled part, detrend
+        tb, Vb = bin_mean(th, Vh, a.bin)
+        _, Ib = bin_mean(th, Ih, a.bin)
+        Vc = Vb - R_hf * (Ib - np.median(Ib))
+        xh, trend = detrend(tb, Vc, a.window)
+        if len(w["tr"]) > 50:
+            trb, Vrb = bin_mean(w["tr"], w["Vr"], a.bin)
+            xr, _ = detrend(trb, Vrb, a.window)
+            noise_d = mad_sd(np.diff(Vrb))
+            noise_d = noise_d if noise_d > 0 else float(np.std(np.diff(Vrb)))
+        else:
+            xr, noise_d = np.array([np.nan]), np.nan
+        if not np.isfinite(noise_d) or noise_d <= 0:
+            noise_d = float(np.std(np.diff(xh)))
+        up, down = steps(tb, np.diff(Vc), a.k * noise_d)
+        minutes = (tb[-1] - tb[0]) / 60
         drift = float(np.polyfit(th, Vh, 1)[0]) * 60 * 1e3
-        rows.append(dict(pulse=k, i_A_cm2=w["i"], hold_s=w["hold_s"], hold_complete=w["complete"], dt_s=dt,
+        rows.append(dict(pulse=k, i_A_cm2=w["i"], hold_s=w["hold_s"], dt_s=dt, quantum_mV=1e3 * quantum,
+                         sd_raw_mV=1e3 * float(np.std(Vh - np.interp(th, tb, trend))), sd_I_mA=1e3 * float(np.std(Ih)),
+                         corr_dVdI=corr, R_hf_ohm=R_hf,
                          sd_hold_mV=1e3 * float(np.nanstd(xh)), sd_rest_mV=1e3 * float(np.nanstd(xr)),
-                         noise_per_sample_mV=1e3 * sd_r,
                          ratio=float(np.nanstd(xh) / np.nanstd(xr)) if np.nanstd(xr) > 0 else np.nan,
                          up_per_min=len(up) / minutes, down_per_min=len(down) / minutes,
                          jump_mV=1e3 * float(np.median(np.concatenate([up, down]))) if len(up) + len(down) else np.nan,
-                         skew_dVdt=skew(np.diff(Vh)), tau_ac_s=acf_time(xh, dt, a.window),
+                         skew_dVdt=skew(np.diff(Vc)), tau_ac_s=acf_time(xh, a.bin, a.window),
                          drift_mV_min=drift))
-        traces[k] = (th, xh, w["i"])
+        traces[k] = (tb, xh, w["i"])
     S = pd.DataFrame(rows)
     pd.set_option("display.width", 220)
     print(S.to_string(index=False, float_format=lambda v: f"{v:.4g}"))
