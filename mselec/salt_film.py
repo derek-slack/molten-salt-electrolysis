@@ -341,7 +341,8 @@ def main(argv=None):
     ap.add_argument("--n-film", type=int, default=21)
     ap.add_argument("--rtol", type=float, default=1e-6)
     ap.add_argument("--atol", type=float, default=1e-9)
-    ap.add_argument("--fit-film", help="comma list of film parameters to fit to the rests: dx_nuc,eps,kd")
+    ap.add_argument("--fit-film", help="comma list of parameters to fit to the rests: dx_nuc, eps, kd, and delta_c "
+                                       "(cathode layer above i_lim, if transport differs from pulses 1-5)")
     ap.add_argument("--sigma", type=float, default=1e-3, help="V, per binned rest point (fit)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
@@ -416,10 +417,12 @@ def main(argv=None):
 
     if a.fit_film:
         names = [n.strip() for n in a.fit_film.split(",")]
-        to_z = {"dx_nuc": lambda v: v / 0.01, "eps": lambda v: np.log(v / (1 - v)), "kd": lambda v: np.log10(v)}
-        from_z = {"dx_nuc": lambda z: 0.01 * z, "eps": lambda z: 1 / (1 + np.exp(-z)), "kd": lambda z: 10.0 ** z}
-        lo = {"dx_nuc": 0.0, "eps": -4.0, "kd": -9.0}
-        hi = {"dx_nuc": 8.0, "eps": 3.0, "kd": -1.0}
+        to_z = {"dx_nuc": lambda v: v / 0.01, "eps": lambda v: np.log(v / (1 - v)), "kd": lambda v: np.log10(v),
+                "delta_c": lambda v: np.log(v / 1e-4)}
+        from_z = {"dx_nuc": lambda z: 0.01 * z, "eps": lambda z: 1 / (1 + np.exp(-z)), "kd": lambda z: 10.0 ** z,
+                  "delta_c": lambda z: 1e-4 * np.exp(z)}
+        lo = {"dx_nuc": 0.0, "eps": -4.0, "kd": -9.0, "delta_c": np.log(0.2)}
+        hi = {"dx_nuc": 8.0, "eps": 3.0, "kd": -1.0, "delta_c": np.log(5.0)}
         from scipy.optimize import least_squares
 
         def resid(z):
@@ -439,6 +442,10 @@ def main(argv=None):
                            x_scale="jac", verbose=1)
         p.update({n: from_z[n](rf.x[j]) for j, n in enumerate(names)})
         print(f"fitted in {(time.time() - t_f) / 60:.1f} min: " + ", ".join(f"{n} {p[n]:.4g}" for n in names))
+        if "delta_c" in names:
+            il = 3 * F * a.c_T * p["D"] / p["delta_c"] * float(cell.th.phi(a.x_b) - cell.th.phi(x_lo)) / 1e4
+            print(f"  delta_c {1e6 * p['delta_c']:.0f} um (pulse 1-5 fit: {1e6 * dc:.0f} um) -> K_c x{dc / p['delta_c']:.2f}, "
+                  f"i_lim (liquidus) {il:.3f} A/cm2")
 
     t_r = time.time()
     res, events = run(p, verbose=True)
