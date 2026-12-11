@@ -32,8 +32,20 @@ RUN_COLORS = ["#257de0", "#f47230", "#00b894", "#c2468f"]
 MARKERS = ["o", "^", "D", "P"]
 
 
-def kv(items, cast=str):
-    return {s.split("=", 1)[0]: cast(s.split("=", 1)[1]) for s in items}
+def kv(items, cast=str, files=False):
+    out = {}
+    for s in items:
+        k, v = s.split("=", 1)
+        if not v.strip():
+            print(f"warning: no value given for {k} ('{s}'), skipped", flush=True)
+            continue
+        if files:
+            import os
+            if not os.path.exists(v):
+                print(f"warning: {v} not found ({k}), skipped", flush=True)
+                continue
+        out[k] = cast(v)
+    return out
 
 
 def hold_window(g):
@@ -110,7 +122,7 @@ def main(argv=None):
     ap.add_argument("--pair-tol", type=float, default=0.05, help="relative current difference counted as repeat")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    lims, fits, cts, crv = kv(a.i_lim, float), kv(a.fit), kv(a.c_T, float), kv(a.curves)
+    lims, fits, cts, crv = kv(a.i_lim, float), kv(a.fit, files=True), kv(a.c_T, float), kv(a.curves, files=True)
 
     rest_rows, tail_rows = [], []
     for spec in a.run:
