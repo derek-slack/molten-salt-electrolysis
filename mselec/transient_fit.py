@@ -174,8 +174,20 @@ def fit_window(model: TransientModel, w: InterruptWindow, guess: Dict[str, float
     r = least_squares(resid, _to_z(guess, params), diff_step=1e-6)
     est = _from_z(r.x, params)
     chi2 = 2 * r.cost / (r.fun.size - len(params))
-    cov = np.linalg.inv(r.jac.T @ r.jac) * chi2  # covariance of z (log parameters; V0 in mV)
-    sd_z = np.sqrt(np.diag(cov))
+    JtJ = r.jac.T @ r.jac
+    dead = [params[j] for j in range(len(params)) if not np.any(r.jac[:, j])]
+    if dead:
+        print(f"  WARNING: no sensitivity to {dead} at the optimum (solver failure, or a parameter at a limit); "
+              f"their uncertainty is reported as inf")
+    try:
+        cov = np.linalg.inv(JtJ) * chi2  # covariance of z (log parameters; V0 in mV)
+    except np.linalg.LinAlgError:
+        print("  WARNING: singular J^T J (parameters not separately identifiable); pseudo-inverse used")
+        cov = np.linalg.pinv(JtJ) * chi2
+        for j, n in enumerate(params):
+            if n in dead:
+                cov[j, j] = np.inf
+    sd_z = np.sqrt(np.abs(np.diag(cov)))
     sd = {n: (sd_z[i] if PARAM_SCALE[n] else 1e-3 * sd_z[i]) for i, n in enumerate(params)}
     return WindowFit(estimate=est, sd=sd, corr=cov / np.outer(sd_z, sd_z), chi2=chi2, nfev=r.nfev,
                      seconds=time.time() - t0, residuals=r.fun, message=r.message, params=params)
