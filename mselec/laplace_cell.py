@@ -94,16 +94,17 @@ def solve(a):
         # melt below / electrode above along this axis
         for mm, ee, ii, side in ((m0 & e1, None, i0, "lo"), (m1 & e0, None, i1, "hi")):
             k = ii[mm]
-            np.add.at(diag, k, g_me)
-            np.add.at(rhs, k, g_me * V_a)
             if ax == 0:
                 name = "front" if side == "lo" else "back"
             elif ax == 1:
                 name = "edge"
             else:
                 name = "bottom" if side == "lo" else "top"
-            if name != "top":
-                faces[name].append(k)
+            if name == "top" or name not in a.active:
+                continue                      # blocked face: insulating (no current)
+            np.add.at(diag, k, g_me)
+            np.add.at(rhs, k, g_me * V_a)
+            faces[name].append(k)
         if not a.box and a.crucible == "conducting":
             # melt next to a cell outside the crucible (staircase wall) -> phi = 0
             out1 = ~inside[tuple(sl1)] & ~elec[tuple(sl1)]
@@ -165,12 +166,15 @@ def main(argv=None):
     ap.add_argument("--kappa", default="", help="S/cm, comma list: kappa for Rs scaling (first) and R comparisons")
     ap.add_argument("--R-meas", type=float, help="mOhm, measured R_Omega to compare")
     ap.add_argument("--area-recorded", type=float, help="cm2, recorded area (default width x immersion)")
+    ap.add_argument("--active", default="front,back,edge,bottom",
+                    help="faces that conduct; the others are insulating (e.g. 'front' = back, edges, bottom blocked)")
     ap.add_argument("--box", action="store_true", help="validation: plates span a closed box, k = gap/(W H)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     if not a.box and (a.crucible_d is None or a.melt_depth is None):
         raise SystemExit("--crucible-d and --melt-depth are required (or --box)")
     kappas = [float(s) for s in a.kappa.split(",") if s.strip()]
+    a.active = {f.strip() for f in a.active.split(",") if f.strip()}
     if a.Rs and not kappas:
         raise SystemExit("--Rs needs --kappa (the surface resistance only means something relative to kappa)")
     # the solve runs at kappa = 1 S/m; a surface resistance Rs then enters as the length kappa*Rs (m)
