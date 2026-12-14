@@ -146,7 +146,13 @@ def solve(a):
     I_tot = sum(I.values())
     allI = np.concatenate([cells[nm][1] for nm in cells])
     A_part = 2 * allI.sum() ** 2 / np.sum(allI**2) * h * h
-    return dict(h=h, shape=(nx, ny, nz), n=n, I=I, I_tot=I_tot, A_part=A_part, phi=phi, idx=idx, X=X, Y=Y, Z=Z,
+    i_loc = allI / (h * h)
+    # surface dissipation: each face cell carries Rs/h^2 = ell/h^2 (kappa = 1); both electrodes and the y-mirror:
+    # R_surf = sum(I_j^2) ell/h^2 / (sum I_j)^2, R_total = 1/I_full; R_ohm = R_total - R_surf (melt only)
+    R_surf = (np.sum(allI**2) * a.ell / (h * h)) / (allI.sum() ** 2) if a.ell else 0.0
+    A_onset = 2 * allI.sum() / i_loc.max()          # I_total / i_peak: area that reaches the limit at the same I
+    return dict(h=h, shape=(nx, ny, nz), n=n, I=I, I_tot=I_tot, A_part=A_part, A_onset=A_onset, R_surf=R_surf,
+                peak_over_mean=float(i_loc.max() / (2 * allI.sum() / (2 * len(allI) * h * h))), phi=phi, idx=idx, X=X, Y=Y, Z=Z,
                 cells=cells, melt=melt, elec=elec, snapped=snapped, how=how, t=t_solve, g_me=g_me)
 
 
@@ -162,7 +168,10 @@ def main(argv=None):
     ap.add_argument("--crucible", choices=["insulating", "conducting"], default="insulating")
     ap.add_argument("--h", type=float, default=0.25,
                     help="cm, grid spacing; pick one that divides gap/2 and width/2 (0.25, 0.125) and check convergence")
-    ap.add_argument("--Rs", type=float, default=0.0, help="ohm cm2 per electrode (0 = primary distribution)")
+    ap.add_argument("--Rs", type=float, default=0.0, help="ohm cm2 per electrode, per TRUE area (0 = primary)")
+    ap.add_argument("--Rs-rec", type=float, default=0.0,
+                    help="ohm cm2 per electrode per RECORDED area (measured eta/i); iterated: Rs = Rs_rec * A_part/A_rec")
+    ap.add_argument("--iterate", type=int, default=6)
     ap.add_argument("--kappa", default="", help="S/cm, comma list: kappa for Rs scaling (first) and R comparisons")
     ap.add_argument("--R-meas", type=float, help="mOhm, measured R_Omega to compare")
     ap.add_argument("--area-recorded", type=float, help="cm2, recorded area (default width x immersion)")
@@ -180,9 +189,24 @@ def main(argv=None):
     # the solve runs at kappa = 1 S/m; a surface resistance Rs then enters as the length kappa*Rs (m)
     a.ell = kappas[0] * 100.0 * a.Rs * 1e-4 if a.Rs else 0.0
 
+    if a.Rs_rec and not kappas:
+        raise SystemExit("--Rs-rec needs --kappa")
+    if a.Rs_rec:
+        a.Rs = a.Rs_rec
+        A_rec0 = (a.area_recorded if a.area_recorded else a.width * a.immersion)
+        for it in range(a.iterate):
+            a.ell = kappas[0] * 100.0 * a.Rs * 1e-4
+            r = solve(a)
+            new = a.Rs_rec * (1e4 * r["A_part"]) / A_rec0
+            print(f"  iteration {it}: Rs {a.Rs:.3f} ohm cm2 -> A_part {1e4*r['A_part']:.1f} cm2 -> Rs {new:.3f}")
+            if abs(new - a.Rs) < 0.005 * a.Rs:
+                a.Rs = new
+                break
+            a.Rs = new
+        a.ell = kappas[0] * 100.0 * a.Rs * 1e-4
     r = solve(a)
     s = r["snapped"]
-    k_cell = 1.0 / r["I_tot"]                      # 1/m: R = k / kappa at kappa = 1 S/m, V = 1
+    k_cell = 1.0 / r["I_tot"] - r["R_surf"]        # 1/m: melt (ohmic) part only; R_Omega = k / kappa
     gap = s["gap"]
     A_eff = gap / k_cell
     A_rec = (a.area_recorded * 1e-4) if a.area_recorded else s["width"] * s["immersion"]
@@ -204,6 +228,8 @@ def main(argv=None):
     print(f"A_eff = gap/k = {1e4*A_eff:.1f} cm2 ({A_eff/A_rec:.2f} x recorded {1e4*A_rec:.1f} cm2); "
           f"participation area {1e4*r['A_part']:.1f} cm2 ({r['A_part']/A_rec:.2f} x)")
     print("current share: " + ", ".join(f"{nm} {100*v/r['I_tot']:.1f} %" for nm, v in r["I"].items()))
+    print(f"peak/mean local current density {r['peak_over_mean']:.2f}; onset area I/i_peak {1e4*r['A_onset']:.1f} cm2 "
+          f"({r['A_onset']/A_rec:.2f} x recorded): average current density at onset = i_lim x {r['A_onset']/A_rec:.2f}")
     rows = []
     for kap in kappas:
         R_pred = k_cell / (kap * 100.0)
@@ -219,7 +245,8 @@ def main(argv=None):
 
     import pandas as pd
     summ = dict(name=a.name, h_cm=100 * r["h"], k_cell_per_m=k_cell, A_eff_cm2=1e4 * A_eff,
-                A_part_cm2=1e4 * r["A_part"], A_rec_cm2=1e4 * A_rec, Rs_ohm_cm2=a.Rs,
+                A_part_cm2=1e4 * r["A_part"], A_onset_cm2=1e4 * r["A_onset"],
+                peak_over_mean=r["peak_over_mean"], A_rec_cm2=1e4 * A_rec, Rs_ohm_cm2=a.Rs,
                 crucible=a.crucible, **{f"share_{nm}": v / r["I_tot"] for nm, v in r["I"].items()},
                 **{f"snap_{k_}_cm": 100 * v for k_, v in s.items()})
     pd.DataFrame([summ]).to_csv(a.out + "_summary.csv", index=False, float_format="%.5g")
