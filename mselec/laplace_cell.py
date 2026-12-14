@@ -156,6 +156,128 @@ def solve(a):
                 cells=cells, melt=melt, elec=elec, snapped=snapped, how=how, t=t_solve, g_me=g_me)
 
 
+def _parse_pulses(sp):
+    out = []
+    for part in str(sp).split(","):
+        if "-" in part:
+            lo, hi = part.split("-")
+            out += list(range(int(lo), int(hi) + 1))
+        elif part.strip():
+            out.append(int(part))
+    return out
+
+
+def fit_mode(a, kappas):
+    """Fit the boundary (polarization) resistance R_b, equal on both electrodes, so that the solved total current equals
+    the measured current at the measured hold voltage less the non-melt resistance:
+        G (kappa = 1, 1 V, R_b = 0) -> k = 1/G;  kappa = k / (R_Omega,meas - R_lead)       [--kappa-mode interrupt]
+                                          or  kappa given, R_nonmelt = R_Omega,meas - k/kappa  [--kappa-mode given]
+        U = V_on - I * R_nonmelt;   solve  kappa * U * I1(ell = kappa R_b) = I_meas  for R_b
+    then A_eff = A_front / (front-face share of the current)."""
+    import pandas as pd
+    from scipy.optimize import brentq
+    rleads = [float(v) for v in str(a.R_lead).split(",")]
+    if a.timeseries:
+        if not a.area_recorded:
+            raise SystemExit("--timeseries needs --area-recorded (cm2) to turn i_A_cm2 into amps")
+        T = pd.read_csv(a.timeseries)
+        if a.pulses:
+            T = T[T.pulse.isin(_parse_pulses(a.pulses))]
+        cases = [(int(q.pulse), float(q.i_A_cm2) * a.area_recorded, float(q.V_on), float(q.R_ohm)) for q in T.itertuples()]
+    else:
+        if a.V_cell is None or a.I_meas is None or a.R_meas is None:
+            raise SystemExit("fit mode needs --timeseries, or --V-cell, --I-meas and --R-meas")
+        cases = [(0, a.I_meas, a.V_cell, a.R_meas * 1e-3)]
+    if a.kappa_mode == "given" and not kappas:
+        raise SystemExit("--kappa-mode given needs --kappa")
+    cache = {}
+
+    def run(ell):
+        key = round(float(ell), 12)
+        if key not in cache:
+            a.ell = float(ell)
+            cache[key] = solve(a)
+        return cache[key]
+
+    r0 = run(0.0)
+    s = r0["snapped"]
+    k_geom = 1.0 / r0["I_tot"]
+    A_front = s["width"] * s["immersion"]
+    gap = s["gap"]
+    print(f"{a.name}: grid h {100*r0['h']:.3g} cm, {r0['n']} unknowns, {r0['how']}; snapped " +
+          ", ".join(f"{k_} {100*v:.3g}" for k_, v in s.items()))
+    print(f"geometric cell constant k = 1/G = {k_geom:.4g} 1/m (kappa = 1, no boundary resistance); front face "
+          f"{1e4*A_front:.1f} cm2; primary front share {100*r0['I']['front']/r0['I_tot']:.1f} %")
+    rows = []
+    for RL in rleads:
+        for (p, I, V, Rm) in cases:
+            row = dict(R_lead_mOhm=1e3 * RL, pulse=p, I_A=I, V_on=V, R_ohm_meas_mOhm=1e3 * Rm)
+            if a.kappa_mode == "interrupt":
+                R_melt = Rm - RL
+                if R_melt <= 0:
+                    rows.append(dict(row, note="R_lead >= measured R_Omega"))
+                    continue
+                kap = k_geom / R_melt
+                R_non = RL
+            else:
+                kap = kappas[0] * 100.0
+                R_melt = k_geom / kap
+                R_non = Rm - R_melt
+            U = V - I * R_non
+            f = lambda ell: kap * U * run(ell)["I_tot"] - I
+            if f(0.0) <= 0:
+                rows.append(dict(row, kappa_S_cm=kap / 100, R_nonmelt_mOhm=1e3 * R_non,
+                                 note="no room for polarization: U <= I R_melt"))
+                continue
+            hi = 1e-4
+            while f(hi) > 0 and hi < 10:
+                hi *= 4
+            ell = brentq(f, 0.0, hi, xtol=1e-8, rtol=1e-4)
+            r = run(ell)
+            sh = {nm: v / r["I_tot"] for nm, v in r["I"].items()}
+            R_melt_sec = (1.0 / r["I_tot"] - r["R_surf"]) / kap
+            rows.append(dict(row, i_rec_A_cm2=(I / a.area_recorded if a.area_recorded else np.nan), kappa_S_cm=kap / 100,
+                             R_nonmelt_mOhm=1e3 * R_non, U_V=U, R_b_ohm_cm2=1e4 * ell / kap, Wa=ell / gap,
+                             eta_pol_V=U - I * R_melt_sec, R_melt_sec_mOhm=1e3 * R_melt_sec,
+                             share_front=sh["front"], share_back=sh["back"], share_edge=sh["edge"],
+                             share_bottom=sh["bottom"], A_eff_front_cm2=1e4 * A_front / sh["front"],
+                             A_part_cm2=1e4 * r["A_part"], A_onset_cm2=1e4 * r["A_onset"],
+                             peak_over_mean=r["peak_over_mean"], i_front_A_cm2=I * sh["front"] / (1e4 * A_front),
+                             note=""))
+            q = rows[-1]
+            print(f"  R_lead {1e3*RL:5.1f} mOhm, pulse {p:2d}: I {I:6.2f} A, kappa {q['kappa_S_cm']:.3f} S/cm, "
+                  f"R_b {q['R_b_ohm_cm2']:.3g} ohm cm2 (Wa {q['Wa']:.2f}), front share {100*sh['front']:.1f} %, "
+                  f"A_eff {q['A_eff_front_cm2']:.1f} cm2, onset area {q['A_onset_cm2']:.1f} cm2", flush=True)
+    D = pd.DataFrame(rows)
+    D.to_csv(a.out + "_fit.csv", index=False, float_format="%.5g")
+    good = D[D.note == ""] if "note" in D else D
+    if len(good):
+        pd.set_option("display.width", 200)
+        cols = ["R_lead_mOhm", "pulse", "I_A", "kappa_S_cm", "R_b_ohm_cm2", "Wa", "share_front", "A_eff_front_cm2",
+                "A_part_cm2", "A_onset_cm2", "eta_pol_V"]
+        print(good[cols].to_string(index=False, float_format=lambda v: f"{v:.4g}"))
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(1, 2, figsize=(10, 3.8))
+        pal = ["#257de0", "#f47230", "#00b894", "#c2468f"]
+        for m, (RL, g) in enumerate(good.groupby("R_lead_mOhm")):
+            ax[0].plot(g.I_A, g.R_b_ohm_cm2, "o-", color=pal[m % 4], label=f"R_lead {RL:g} mOhm")
+            ax[1].plot(g.I_A, g.A_eff_front_cm2, "o-", color=pal[m % 4], label=f"R_lead {RL:g} mOhm")
+        ax[0].set_ylabel("R_b per electrode (ohm cm2, true area)")
+        ax[1].set_ylabel("A_eff = A_front / front share (cm2)")
+        for x_ in ax:
+            x_.set_xlabel("measured current (A)")
+            x_.grid(True, color="#e6e6e6")
+            x_.spines[["top", "right"]].set_visible(False)
+        ax[0].legend(frameon=False, fontsize=8)
+        fig.suptitle(f"{a.name}: boundary resistance fitted to the measured current ({a.kappa_mode} kappa)",
+                     x=0.01, ha="left")
+        fig.tight_layout(rect=(0, 0, 1, 0.92))
+        fig.savefig(a.out + "_fit.png", dpi=150)
+    print(f"wrote {a.out}_fit.csv" + (f", {a.out}_fit.png" if len(good) else ""))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", default="cell")
@@ -177,6 +299,13 @@ def main(argv=None):
     ap.add_argument("--area-recorded", type=float, help="cm2, recorded area (default width x immersion)")
     ap.add_argument("--active", default="front,back,edge,bottom",
                     help="faces that conduct; the others are insulating (e.g. 'front' = back, edges, bottom blocked)")
+    ap.add_argument("--timeseries", help="fit mode: elt_timeseries.py CSV (pulse, i_A_cm2, V_on, R_ohm per pulse)")
+    ap.add_argument("--pulses", help="fit mode: pulses to fit, e.g. 1-5")
+    ap.add_argument("--V-cell", type=float, help="fit mode (single case): hold voltage V_on (V)")
+    ap.add_argument("--I-meas", type=float, help="fit mode (single case): measured current (A)")
+    ap.add_argument("--R-lead", default="0", help="ohm, lead/contact resistance; comma list to sweep (e.g. 0,0.007,0.02)")
+    ap.add_argument("--kappa-mode", choices=["interrupt", "given"], default="interrupt",
+                    help="interrupt: kappa = k/(R_Omega - R_lead); given: kappa from --kappa, non-melt R left over")
     ap.add_argument("--box", action="store_true", help="validation: plates span a closed box, k = gap/(W H)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
@@ -188,6 +317,8 @@ def main(argv=None):
         raise SystemExit("--Rs needs --kappa (the surface resistance only means something relative to kappa)")
     # the solve runs at kappa = 1 S/m; a surface resistance Rs then enters as the length kappa*Rs (m)
     a.ell = kappas[0] * 100.0 * a.Rs * 1e-4 if a.Rs else 0.0
+    if a.timeseries or a.V_cell is not None:
+        return fit_mode(a, kappas)
 
     if a.Rs_rec and not kappas:
         raise SystemExit("--Rs-rec needs --kappa")
