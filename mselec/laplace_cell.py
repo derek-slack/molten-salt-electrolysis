@@ -408,6 +408,10 @@ def main(argv=None):
         maps[nm] = img
     ref = np.nanmean(maps["front"]) if "front" in maps else 1.0
     vmax = np.nanpercentile(maps["front"] / ref, 99) if "front" in maps else 1
+    np.savez_compressed(a.out + "_maps.npz", h=h, width=s["width"], immersion=s["immersion"],
+                        A_eff_cm2=summ["A_eff_cm2"], A_rec_cm2=summ["A_rec_cm2"],
+                        **{nm: maps[nm] / ref for nm in maps},
+                        **{f"share_{nm}": v / r["I_tot"] for nm, v in r["I"].items()})
     for n_, nm in enumerate(("front", "back")):
         axm = axs[n_]
         if nm in maps:
