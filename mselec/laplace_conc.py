@@ -28,6 +28,13 @@ eta_c, shares per face and electrode, peak u and the salt-covered area on each e
 Files: <out>_conc.csv (one row per current), <out>_profile.csv (front/back current density vs height, both
 electrodes, at the last current), <out>_conc_maps.npz.
 
+Physics capacities (--delta-um, no fitted transport): K = c_T D_Al / delta with D_Al from Nernst-Einstein,
+t_Al = 9 F^2 c_T x D_Al / (R T kappa) (K and R note eqs. 3, 7), so per unit area
+    i_lim = 3 F K dPhi = t_Al R T kappa dPhi / (3 F x_b delta),     cap = i_lim x active area of that electrode.
+The same kappa sets the melt resistance and the transport; --t-al is used for both eta and K. delta is the mean
+boundary layer (natural-convection shape from --flow). Use it for the bracket test: run a few delta values per cell and
+find the delta range that matches each run's observed stable / unstable currents.
+
 Validation: --box (plates span a closed box, --flow none): uniform u = I/cap, so
     V = I gap/(kappa W H) + eta_a(I/cap_a) + eta_c(I/cap_c)   exactly; the script prints both.
 
@@ -302,8 +309,9 @@ def main(argv=None):
     ap.add_argument("--x-lo", type=float, required=True, help="cathode-side liquidus edge (nominal_windows)")
     ap.add_argument("--x-hi", type=float, required=True, help="anode-side liquidus edge")
     ap.add_argument("--t-al", type=float, required=True, help="t_Al used in the fits (first-fit CSV)")
-    ap.add_argument("--cap-c", type=float, required=True, help="A, cathode capacity = fitted i_lim,c x recorded area")
-    ap.add_argument("--cap-a", type=float, required=True, help="A, anode capacity")
+    ap.add_argument("--cap-c", type=float, help="A, cathode capacity = fitted i_lim,c x recorded area")
+    ap.add_argument("--cap-a", type=float, help="A, anode capacity")
+    ap.add_argument("--delta-um", type=float, help="mean boundary layer (um): capacities from physics, not --cap-c/-a")
     ap.add_argument("--flow-c", choices=["none", "up", "down"], default="none",
                     help="cathode boundary-layer flow (up: leading edge at the plate bottom)")
     ap.add_argument("--flow-a", choices=["none", "up", "down"], default="none")
@@ -316,16 +324,24 @@ def main(argv=None):
     T_K = a.T_C + 273.15
     xk, gk = load_gamma(a.table, a.T_C, a.draw)
     sides = (Side(xk, gk, a.x_b, a.x_hi, a.t_al, T_K), Side(xk, gk, a.x_b, a.x_lo, a.t_al, T_K))
-    for nm, sd, cap in (("anode", sides[0], a.cap_a), ("cathode", sides[1], a.cap_c)):
-        print(f"{nm}: dPhi {sd.dPhi:.4f}, eta(u=1) {1e3 * sd.eta1:.1f} mV, eta'(0) {1e3 * sd.deta_tab[0]:.1f} mV, "
-              f"eta(0.5)/[0.5 eta'(0)] {sd.eta(np.array(0.5)) / (0.5 * sd.deta_tab[0]):.3f} (1 = linear), "
-              f"capacity {cap:.2f} A")
+    if (a.delta_um is None) == (a.cap_a is None or a.cap_c is None):
+        raise SystemExit("give either --delta-um (physics capacities) or both --cap-a and --cap-c (fitted)")
 
     t0 = time.time()
     g = build(a)
     active = set(a.active.split(","))
     L, n, fc = assemble(g, active)
     h, kap = g["h"], a.kappa * 100.0
+    if a.delta_um is not None:
+        A_m2 = {el: 2 * h * h * np.sum(fc["el"] == el) for el in (0, 1)}          # active area per electrode
+        il = [a.t_al * RG * T_K * kap * sd.dPhi / (3 * F * a.x_b * a.delta_um * 1e-6) for sd in sides]   # A/m2
+        a.cap_a, a.cap_c = il[0] * A_m2[0], il[1] * A_m2[1]
+        print(f"physics capacities: delta {a.delta_um:.0f} um, t_Al {a.t_al}, kappa {a.kappa} S/cm -> i_lim a/c "
+              f"{il[0] / 1e4:.3f}/{il[1] / 1e4:.3f} A/cm2 (mean), cap a/c {a.cap_a:.2f}/{a.cap_c:.2f} A")
+    for nm, sd, cap in (("anode", sides[0], a.cap_a), ("cathode", sides[1], a.cap_c)):
+        print(f"{nm}: dPhi {sd.dPhi:.4f}, eta(u=1) {1e3 * sd.eta1:.1f} mV, eta'(0) {1e3 * sd.deta_tab[0]:.1f} mV, "
+              f"eta(0.5)/[0.5 eta'(0)] {sd.eta(np.array(0.5)) / (0.5 * sd.deta_tab[0]):.3f} (1 = linear), "
+              f"capacity {cap:.2f} A")
     w = weights(g, fc, (a.flow_a, a.flow_c))
     ilim = np.empty(len(w))
     for el, cap in ((0, a.cap_a), (1, a.cap_c)):
