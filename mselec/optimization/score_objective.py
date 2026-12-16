@@ -106,22 +106,28 @@ def mu_alf3(m, n, T):
 
 
 def _task(j):
-    m, salts, T, offv = _S["melt"], _S["salts"], _S["T"], _S["offv"]
-    bo.SALTS = list(m.salts)
-    c0 = _S["comps"][j]
+    bo.SALTS = list(_S["melt"].salts)
+    r = score_line(_S["melt"], _S["comps"][j], _S["salts"], _S["T"], _S["offv"], _S["bisect"], _S["n_line"],
+                   _S["x_scan"], _S["x_step"])
+    r["j"] = j
+    return r
+
+
+def score_line(m, c0, salts, T, offv, n_bisect=6, n_line=17, x_scan=(0.30, 0.62), x_step=0.005, superheat=True):
+    """dPhi* and its details for the alkali mix of c0 (also used by bo_pool's objective 'dphi'). Never raises."""
     xb = float(c0[salts.index("AlF3")])
-    r = dict(j=j, x_b=xb)
+    r = dict(x_b=xb)
     comp_at = lambda x: bp.path_comp(c0, salts, (xb - x) / (1.0 - x))     # same alkali mix, AlF3 fraction x
     try:
         ok_x = lambda x: bp.liquid_ok(m, comp_at(x), T, offv)
-        xs_scan = np.arange(_S["x_scan"][0], _S["x_scan"][1] + 1e-9, _S["x_step"])
-        iv = liquid_interval(ok_x, xs_scan, xb, _S["bisect"])
+        xs_scan = np.arange(x_scan[0], x_scan[1] + 1e-9, x_step)
+        iv = liquid_interval(ok_x, xs_scan, xb, n_bisect)
         if iv is None:
             r.update(status="no liquid interval on this line at T_op")
             return r
         x_lo, s_lo, x_hi, s_hi = iv
         eps = 1e-4
-        xs = np.linspace(x_lo + eps, x_hi - eps, _S["n_line"])
+        xs = np.linspace(x_lo + eps, x_hi - eps, n_line)
         mus = np.array([mu_alf3(m, comp_at(x), T) for x in xs])
         ok = np.isfinite(mus)
         if ok.sum() < 5:
@@ -132,7 +138,7 @@ def _task(j):
         x_star = float(np.interp(phi[0] + half, phi, xl))
         in_win = x_lo <= xb <= x_hi
         p_b = float(np.interp(xb, xl, phi)) if in_win else np.nan
-        tl = m.liquidus(comp_at(x_star), T - 60.0, T + 60.0)
+        tl = m.liquidus(comp_at(x_star), T - 60.0, T + 60.0) if superheat else np.nan
         cs = {s: float(v) for s, v in comp_at(x_star).items()}
         k_star, _, notes = ob.kappa_prior(cs, T)
         r.update(status="ok", x_lo=x_lo, solid_lo=s_lo, x_hi=x_hi, solid_hi=s_hi, width_x=x_hi - x_lo,
