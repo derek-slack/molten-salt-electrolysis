@@ -19,7 +19,7 @@ For each bath (only its alkali mix matters; its own AlF3 level is reported for r
   * ln a_AlF3 = (mu_Al + 3 mu_F)/RT of the liquid along the interval -> Gamma -> Phi
   * x*, dPhi*, superheat at x*, and dPhi_c / dPhi_a at the bath's own AlF3 level if it lies in the interval
 
-    $PY saltdb/optimization/score_objective.py --config Data/YAMLs/bo_config_v2.yaml --units wt --top 20 \
+    $PY mselec/optimization/score_objective.py --config Data/YAMLs/bo_config_v2.yaml --units wt --top 20 \
         --current "AlF3=50,KF=40,LiF=5,NaF=5" [--bath "B1:AlF3=55,KF=30,NaF=10,LiF=5"] [--proposal FILE]
 
 Shortlist = CURRENT + --bath + proposal.csv rows + the --top N pool baths by mean W in bo_runs/<tag>/ensemble.npz.
@@ -35,10 +35,10 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from saltdb.core import bo_pool as bp
-from saltdb.core import fit_multi as fm
-from saltdb.core import salt_window_bo as bo
-from saltdb.electrochem import bath_objective as ob
+from mqmqa_uq.core import bo_pool as bp
+from mqmqa_uq.core import fit_multi as fm
+from mqmqa_uq.core import salt_window_bo as bo
+from mselec import bath_objective as ob
 
 MOLAR_MASS = {"NaF": 41.988, "LiF": 25.939, "AlF3": 83.977, "KF": 58.097, "NaCl": 58.443, "MgF2": 62.302}
 _S = {}

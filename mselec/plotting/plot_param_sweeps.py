@@ -16,7 +16,7 @@ delta^2/D (slope 1/2), and the i_lim,c map over (D, delta) with the fitted point
 which is an i_lim contour) and the relaxation-time line (delta^2/D fixed).
 
 No JAX, seconds. Usage (from the repository root):
-  $JPY saltdb/plotting/plot_param_sweeps.py --table logs/act_table.npz --T-C 650 655 \
+  $JPY mselec/plotting/plot_param_sweeps.py --table logs/act_table.npz --T-C 650 655 \
       --fit "$STEM_dshape_n0_asym_fast_diag.csv" --first-fit logs/fit_run_a_p1_655.csv \
       --x-b 0.44 --c-T 3.0e4 --i-lim 0.15,0.17,0.19 --out runs/RUN-A/RUN_A_sweeps
 """
@@ -30,8 +30,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "diagnostics")))
-from film_checks import Thermo, edges_at  # noqa: E402
+from mselec.diagnostics.film_checks import Thermo, edges_at  # noqa: E402
 
 F, RG = 96485.33212, 8.314462618
 CATH, ANOD = "#257de0", "#f47230"

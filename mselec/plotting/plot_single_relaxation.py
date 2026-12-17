@@ -8,7 +8,7 @@ the rms over this pulse. With a fast term the model is also split into its bound
 Default pulse: the highest-current pulse fitted by every method.
 
 No JAX, seconds. Usage (from the repository root):
-  $JPY saltdb/plotting/plot_single_relaxation.py --c-T 3.0e4 --T-C 655 \
+  $JPY mselec/plotting/plot_single_relaxation.py --c-T 3.0e4 --T-C 655 \
       --fit "symmetric, constant D=${STEM}_dshape_n0_tol.csv" \
       --fit "asymmetric, constant D=${STEM}_dshape_n0_asym_tol.csv" \
       --fit "GP D(x), asymmetric=${STEM}_dshape_n3_asym_tol.csv" \

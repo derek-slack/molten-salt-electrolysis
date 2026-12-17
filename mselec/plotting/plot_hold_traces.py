@@ -8,7 +8,7 @@ hold with the voltage minus its median, all panels on the same mV scale (--span)
 compares directly between pulses and runs.
 
 No JAX, seconds. Usage (from the repository root):
-  $JPY saltdb/plotting/plot_hold_traces.py \
+  $JPY mselec/plotting/plot_hold_traces.py \
       --run "RUN-A=runs/RUN-A/RUN_A_full_interrupts.csv.gz=30e-4" \
       --run "RUN-B=runs/RUN-B/RUN_B_full_interrupts.csv.gz=50e-4" \
       --i-lim "RUN-A=0.12" --i-lim "RUN-B=0.25" --out runs/ELT_hold_traces
@@ -25,11 +25,7 @@ INK, INK2, GRID = "#1f1f1f", "#6b6b6b", "#e6e6e6"
 RAW, MEAN, CUR, WARN = "#c9c9c9", "#257de0", "#9c9c9c", "#b5450b"
 
 
-def bin_mean(t, v, w):
-    idx = np.floor((t - t[0]) / w).astype(int)
-    n = np.bincount(idx)
-    k = n > 0
-    return np.bincount(idx, t)[k] / n[k], np.bincount(idx, v)[k] / n[k]
+from mselec._util import bin_mean
 
 
 def hold_start(g):

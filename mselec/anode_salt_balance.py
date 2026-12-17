@@ -12,7 +12,7 @@ Physics (anode of an Al|melt|Al cell):
 Reads the interrupt file (pulse, t_rel, I; holds before t = 0, rests after). Sweeps --i-lim values.
 
 Usage:
-  $PY saltdb/diagnostics/anode_salt_balance.py "$F8" --area 50e-4 --x-hi 0.45 --i-lim 0.25,0.30,0.35,0.40,0.45 \
+  $PY mselec/anode_salt_balance.py "$F8" --area 50e-4 --x-hi 0.45 --i-lim 0.25,0.30,0.35,0.40,0.45 \
       --measured 12 --after-s 0
 """
 

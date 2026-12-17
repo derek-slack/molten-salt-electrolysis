@@ -14,12 +14,12 @@ R_Omega = (V_on - eta_tot)/I. eta and R_Omega come from the fits' own windows (_
 Figure 2 (<out>_relaxations.png): every pulse, data and each method's fit, log time; rms per method in the title.
 
 No JAX, seconds. Usage with the existing 655 C fits (from the repository root):
-  $JPY saltdb/plotting/plot_params_vs_i.py --x-b 0.44 --c-T 3.0e4 --T-C 655 --onset 0.12,0.18 \
+  $JPY mselec/plotting/plot_params_vs_i.py --x-b 0.44 --c-T 3.0e4 --T-C 655 --onset 0.12,0.18 \
       --set "D fixed (pulse 1)=$STEM_both_wide.csv" --set "asymmetric, constant D=$STEM_dshape_n0_asym_tol.csv" \
       --set "fast term=$STEM_dshape_n0_asym_fast_diag.csv" --set "GP D(x)=$STEM_dshape_n3_asym_tol.csv" \
       --procedure "$STEM_timeseries_procedure.csv" \
       --table logs/act_table.npz --out runs/RUN-A/RUN_A_655_methods
-(the procedure CSV: python saltdb/electrochem/elt_timeseries.py "$STEM.csv.gz" --table logs/act_table.npz \
+(the procedure CSV: python mselec/plotting/elt_timeseries.py "$STEM.csv.gz" --table logs/act_table.npz \
       --T-C 655 --x-b 0.44 --t-al 0.02 --area 30e-4 --no-plot)
 """
 
@@ -38,12 +38,7 @@ PALETTE = ["#257de0", "#f47230", "#00b894", "#c2468f"]  # fixed order (validated
 MARK = ["o", "^", "D", "P"]  # "s" is the procedure note's series
 
 
-def parse_pulses(spec):
-    out = []
-    for part in spec.split(","):
-        lo, _, hi = part.partition("-")
-        out += list(range(int(lo), int(hi or lo) + 1))
-    return out
+from mselec._util import parse_pulses
 
 
 def load(pattern, c_T, x_b):

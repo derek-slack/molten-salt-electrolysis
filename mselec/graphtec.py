@@ -35,11 +35,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-if __package__ in (None, ""):  # run as a script
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-    from saltdb.electrochem.runs import InterruptCycle, Run  # noqa: E402
-else:
-    from .runs import InterruptCycle, Run
+from mselec.runs import InterruptCycle, Run
 
 
 # ---------------------------------------------------------------------------------------------------- parsing

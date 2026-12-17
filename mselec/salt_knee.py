@@ -15,7 +15,7 @@ Knee detection: the rest voltage is smoothed (running median), its slope taken o
 most negative slope after --t-min that is at least --accel times steeper than the slope --lookback seconds earlier.
 Check every knee on the plot.
 
-Usage:  $PY saltdb/electrochem/salt_knee.py runs/RUN-A/RUN_A_full_interrupts.csv.gz --out runs/RUN-A/RUN_A_knee
+Usage:  $PY mselec/salt_knee.py runs/RUN-A/RUN_A_full_interrupts.csv.gz --out runs/RUN-A/RUN_A_knee
 """
 
 from __future__ import annotations

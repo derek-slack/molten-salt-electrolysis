@@ -23,7 +23,7 @@ report its misfit (compare with the same run at --n-beta 0).
 
 Usage (from the repository root, JAX python, with the FoKL fork installed: pip install -e FoKL-GPy-Derek, branch
 modular-refactor):
-  $JPY -u saltdb/electrochem/fit_elt_dshape.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 \
+  $JPY -u mselec/fit_elt_dshape.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 \
       --first-fit logs/fit_run_a_p1_655.csv --table logs/act_table.npz --T-C 655 \
       --x-b 0.44 --c-T 3.0e4 --area 30e-4 --n-beta 3
 """
@@ -44,9 +44,8 @@ import pandas as pd
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1")
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fit_elt import F, parse_pulses, window_arrays  # noqa: E402
-from fit_elt_joint import sqrt_t_eta  # noqa: E402
+from mselec.fit_elt import F, parse_pulses, window_arrays  # noqa: E402
+from mselec.fit_elt_joint import sqrt_t_eta  # noqa: E402
 
 # ------------------------------------------------------------------------------------------- parallel forward solves
 # Each forward solve is single-threaded and independent of the others, so the per-pulse solves of a residual and the
@@ -56,7 +55,7 @@ _W = {}
 
 
 def _worker_init(cfg):
-    import transient_fit as TF
+    from mselec import transient_fit as TF
     E = TF.E
     ds = None
     if cfg["nb"]:
@@ -158,7 +157,7 @@ def main(argv=None):
         print(f"sigma scaled by {sc:.3g} (reduced chi^2 below is relative to the scaled sigma)", flush=True)
 
     import jax.numpy as jnp  # noqa: E402
-    import transient_fit as TF  # noqa: E402
+    from mselec import transient_fit as TF  # noqa: E402
     from scipy.optimize import least_squares  # noqa: E402
     E = TF.E
 

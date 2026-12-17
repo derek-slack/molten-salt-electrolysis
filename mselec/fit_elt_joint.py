@@ -14,7 +14,7 @@ The Jacobian is assembled block-wise (V0_k analytic, delta_k touches only pulse 
 (2 x number of pulses) forward solves rather than one per parameter per pulse.
 
 Usage (from the repository root, JAX python):
-  $JPY saltdb/electrochem/fit_elt_joint.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 --bin 25 \
+  $JPY mselec/fit_elt_joint.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 --bin 25 \
       --table logs/act_table.npz --table-T 650 --T-C 655 --x-b 0.44 --c-T 3.0e4 --kappa 80 --area 30e-4
 """
 
@@ -28,8 +28,7 @@ import time
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fit_elt import F, RG, d_al_from_deff, parse_pulses, window_arrays  # noqa: E402
+from mselec.fit_elt import F, RG, d_al_from_deff, parse_pulses, window_arrays  # noqa: E402
 
 
 def sqrt_t_eta(g, lo, hi):
@@ -80,7 +79,7 @@ def main(argv=None):
     if a.dry or not pulses:
         return
 
-    import transient_fit as TF  # noqa: E402
+    from mselec import transient_fit as TF  # noqa: E402
     from scipy.optimize import least_squares  # noqa: E402
     E = TF.E
 

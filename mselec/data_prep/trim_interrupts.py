@@ -1,6 +1,6 @@
 """Cut each current interrupt out of a Graphtec GL260 log and write a small file.
 
-Keeps, for every interrupt found by saltdb.electrochem.graphtec.detect_pulses:
+Keeps, for every interrupt found by mselec.graphtec.detect_pulses:
   - PRE seconds before the interrupt t* (on-state: gives V_on and i_on)
   - everything after t* until the current comes back on, capped at POST seconds
 All pulses are kept, whatever their status, so bad ones can be inspected too.
@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from saltdb.electrochem.graphtec import detect_pulses, load_graphtec
+from mselec.graphtec import detect_pulses, load_graphtec
 
 
 def _pick(obj, names, what):

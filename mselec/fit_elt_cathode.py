@@ -14,7 +14,7 @@ Inputs for pulse 1: either --first-fit (a CSV from fit_elt.py or fit_elt_joint.p
 delta_m, t_al) with --first, or --D-eff, --delta-a and --t-al directly.
 
 Usage (from the repository root, JAX python):
-  $JPY saltdb/electrochem/fit_elt_cathode.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-14 --bin 25 \
+  $JPY mselec/fit_elt_cathode.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-14 --bin 25 \
       --first-fit logs/fit_run_a_p1_655.csv --table logs/act_table.npz --T-C 655 \
       --x-b 0.44 --c-T 3.0e4 --area 30e-4
 """
@@ -29,9 +29,8 @@ import time
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fit_elt import F, parse_pulses, window_arrays  # noqa: E402
-from fit_elt_joint import sqrt_t_eta  # noqa: E402
+from mselec.fit_elt import F, parse_pulses, window_arrays  # noqa: E402
+from mselec.fit_elt_joint import sqrt_t_eta  # noqa: E402
 
 
 def main(argv=None):
@@ -91,7 +90,7 @@ def main(argv=None):
         w["t_h"] = float(g.t_star.iloc[0]) / 3600.0
         wins[k] = w
 
-    import transient_fit as TF  # noqa: E402
+    from mselec import transient_fit as TF  # noqa: E402
     from scipy.optimize import least_squares  # noqa: E402
     E = TF.E
 

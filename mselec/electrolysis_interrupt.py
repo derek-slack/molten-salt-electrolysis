@@ -166,12 +166,7 @@ class JaxThermo:
         return jax.lax.fori_loop(0, iters, step, x)
 
 
-def load_gamma(path, T_C, draw):
-    Z = np.load(path, allow_pickle=True)
-    k = int(np.argmin(np.abs(np.asarray(Z["T_C"], float) - T_C)))
-    if abs(float(Z["T_C"][k]) - T_C) > 1e-6:
-        raise SystemExit(f"table has no temperature {T_C} C (has {list(Z['T_C'])})")
-    return np.asarray(Z["x"], float), np.asarray(Z["gamma"], float)[draw, k]
+from mselec._util import load_gamma
 
 
 # --------------------------------------------------------------------------------------------------------- physics

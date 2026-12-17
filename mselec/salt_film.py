@@ -41,7 +41,7 @@ Outputs: <out>_summary.csv (per pulse: nucleation time, film thickness at the in
 measured spike, offsets, rms), <out>_curves.npz, <out>.png (holds, rests, h(t)).
 
 Usage (from the repository root; seconds to minutes per run, CPU):
-  JAX_PLATFORMS=cpu $JPY saltdb/electrochem/salt_film.py runs/RUN-A/RUN_A_full_interrupts.csv.gz \
+  JAX_PLATFORMS=cpu $JPY mselec/salt_film.py runs/RUN-A/RUN_A_full_interrupts.csv.gz \
       --fit "${STEM}_dshape_n0_asym_fast_diag.csv" --table logs/act_table.npz --T-C 655 \
       --x-b 0.44 --c-T 3.0e4 --area 30e-4 --pulses 6-9 --dx-nuc 0.02 --eps 0.3 --kd 1e-5 \
       --out runs/RUN-A/RUN_A_film
@@ -63,8 +63,7 @@ jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 import diffrax  # noqa: E402
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import electrolysis_interrupt as E  # noqa: E402
+from mselec import electrolysis_interrupt as E  # noqa: E402
 
 F, RG = 96485.33212, 8.314462618
 GL_X, GL_W = (jnp.asarray(a) for a in np.polynomial.legendre.leggauss(24))
@@ -73,12 +72,7 @@ H_SCALE = 1e-6  # film thickness state in um
 U_SAVE = np.unique(np.concatenate([np.geomspace(1e-7, 1.0, 500), np.linspace(2e-3, 1.0, 400)]))
 
 
-def parse_pulses(spec):
-    out = []
-    for part in spec.split(","):
-        lo, _, hi = part.partition("-")
-        out += list(range(int(lo), int(hi or lo) + 1))
-    return out
+from mselec._util import parse_pulses
 
 
 # ----------------------------------------------------------------------------------------------------- the model

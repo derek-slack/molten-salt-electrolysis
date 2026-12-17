@@ -8,10 +8,9 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from saltdb.electrochem.graphtec import detect_pulses, load_graphtec, to_run, write_standard  # noqa: E402
-from saltdb.electrochem.io import load_run  # noqa: E402
+from mselec.graphtec import detect_pulses, load_graphtec, to_run, write_standard  # noqa: E402
+from mselec.io import load_run  # noqa: E402
 
 HEADER = """Vendor,"GRAPHTEC Corporation"\r
 Model,"GL260"\r

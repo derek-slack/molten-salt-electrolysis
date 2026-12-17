@@ -14,8 +14,8 @@ The toy problem (--synthetic) uses the same truth, guess, noise and seeds as ele
 its numbers should match that script's: a check that the restructuring changed nothing.
 
 Usage (from the repository root):
-  python saltdb/electrochem/transient_fit.py --synthetic
-  python saltdb/electrochem/transient_fit.py --synthetic --seeds 30 --table logs/act_table.npz --T-C 650
+  python mselec/transient_fit.py --synthetic
+  python mselec/transient_fit.py --synthetic --seeds 30 --table logs/act_table.npz --T-C 650
 """
 
 from __future__ import annotations
@@ -34,8 +34,7 @@ jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 from scipy.optimize import least_squares  # noqa: E402
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # electrolysis_interrupt.py sits alongside
-import electrolysis_interrupt as E  # noqa: E402
+from mselec import electrolysis_interrupt as E  # noqa: E402
 from simul_solve.forward import ForwardSolver  # noqa: E402
 
 # parameter -> (scale for the log transform, or None for a linear parameter in volts)

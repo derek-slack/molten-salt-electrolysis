@@ -21,8 +21,8 @@ Validation: --box puts the plates across the full cross-section of a closed box 
 where k = gap / (W H) exactly.
 
 numpy/scipy (+ pyamg if installed). Usage (from the repository root; lengths in cm):
-  $PY saltdb/electrochem/laplace_cell.py --box --immersion 6 --h 0.25 --out logs/laplace_box
-  $PY saltdb/electrochem/laplace_cell.py --name RUN-B --crucible-d 20 --melt-depth 10 --immersion 6 \
+  $PY mselec/laplace_cell.py --box --immersion 6 --h 0.25 --out logs/laplace_box
+  $PY mselec/laplace_cell.py --name RUN-B --crucible-d 20 --melt-depth 10 --immersion 6 \
       --crucible insulating --kappa 1.1,1.3 --R-meas 40 --h 0.15 --out runs/RUN-B/RUN_B_laplace
 """
 
@@ -156,15 +156,7 @@ def solve(a):
                 cells=cells, melt=melt, elec=elec, snapped=snapped, how=how, t=t_solve, g_me=g_me)
 
 
-def _parse_pulses(sp):
-    out = []
-    for part in str(sp).split(","):
-        if "-" in part:
-            lo, hi = part.split("-")
-            out += list(range(int(lo), int(hi) + 1))
-        elif part.strip():
-            out.append(int(part))
-    return out
+from mselec._util import parse_pulses as _parse_pulses
 
 
 def fit_mode(a, kappas):

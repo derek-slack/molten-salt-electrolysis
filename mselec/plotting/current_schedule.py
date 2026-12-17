@@ -6,7 +6,7 @@ holds, and anything before the first or after the last interrupt. A new segment 
 current changes by more than --rel (relative) and --abs (A). Also plots I(t) and V(t) for the whole run.
 
 No JAX, seconds. Usage (from the repository root):
-  PYTHONPATH=$PWD $JPY saltdb/data_prep/current_schedule.py "runs/RUN-B/<raw>.CSV" --area 50e-4 \
+  PYTHONPATH=$PWD $JPY mselec/plotting/current_schedule.py "runs/RUN-B/<raw>.CSV" --area 50e-4 \
       --out runs/RUN-B/RUN_B_schedule
 """
 
@@ -17,7 +17,7 @@ import argparse
 import numpy as np
 import pandas as pd
 
-from saltdb.electrochem.graphtec import load_graphtec
+from mselec.graphtec import load_graphtec
 
 
 def pick(obj, names):

@@ -14,7 +14,7 @@ whose rate peak, in -dV/dln t, does not move with current. The figure shows, per
 (where in time the misfit sits). The table gives the time of the rate peak and the early slope per pulse.
 
 No JAX, runs in seconds. Usage (from the repository root):
-  python saltdb/electrochem/film_checks.py "runs/RUN-A/run_a_interrupts.csv.gz" \
+  python mselec/diagnostics/film_checks.py "runs/RUN-A/run_a_interrupts.csv.gz" \
       --fit "runs/RUN-A/run_a_interrupts_dshape_n0_par.csv" \
       --table logs/act_table.npz --T-C 655 --x-b 0.44 --c-T 3.0e4 --area 30e-4
 Add --edges-table logs/<uncropped table>.npz if the cropped table has no edge arrays.

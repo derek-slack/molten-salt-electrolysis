@@ -43,9 +43,9 @@ the bottom-face convection is an approximation; capacity is redistributed onto t
 blocked (--active).
 
 Usage (from the repository root; lengths in cm):
-  $PY saltdb/electrochem/laplace_conc.py --box --immersion 6 --h 0.5 --kappa 1.1 --table <act.npz> --T-C 650 \\
+  $PY mselec/laplace_conc.py --box --immersion 6 --h 0.5 --kappa 1.1 --table <act.npz> --T-C 650 \\
       --x-b 0.43 --x-lo 0.39 --x-hi 0.45 --t-al <fit t_al> --cap-c 12 --cap-a 10 --I 2,6,10 --out logs/conc_box
-  $PY saltdb/electrochem/laplace_conc.py --name RUN-B --crucible-d 25 --melt-depth 12 --immersion 6 --h 0.25 \\
+  $PY mselec/laplace_conc.py --name RUN-B --crucible-d 25 --melt-depth 12 --immersion 6 --h 0.25 \\
       --kappa 1.1 --table <act.npz> --T-C 650 --x-b 0.43 --x-lo 0.39 --x-hi 0.45 --t-al <fit t_al> \\
       --cap-c 12 --cap-a 10 --flow-c up --flow-a up --I 2,4,6 --onset --out runs/RUN-B/RUN_B_conc
 """
@@ -99,15 +99,7 @@ class Side:
         return np.where(u <= 1, np.interp(np.minimum(u, 1), self.u, self.deta_tab), PENALTY * self.deta1)
 
 
-def load_gamma(path, T_C, draw):
-    Z = np.load(path, allow_pickle=True)
-    Ts = np.atleast_1d(np.asarray(Z["T_C"], float))
-    k = int(np.argmin(np.abs(Ts - T_C)))
-    if abs(Ts[k] - T_C) > 1e-6:
-        raise SystemExit(f"table has no temperature {T_C} C (has {list(Ts)})")
-    g = np.asarray(Z["gamma"], float)
-    g = g[draw, k] if g.ndim == 3 else (g[k] if g.ndim == 2 else g)
-    return np.asarray(Z["x"], float), g
+from mselec._util import load_gamma
 
 
 # ------------------------------------------------------------------------------------------------ geometry

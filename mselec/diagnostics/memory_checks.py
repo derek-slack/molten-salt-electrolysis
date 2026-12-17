@@ -12,7 +12,7 @@
    density, later pulse over earlier. Plain boundary layer: ratios 1. Memory: later pulse transports worse.
 
 No JAX, seconds. Usage (from the repository root):
-  $JPY saltdb/diagnostics/memory_checks.py \
+  $JPY mselec/diagnostics/memory_checks.py \
       --run "RUN-A=runs/RUN-A/RUN_A_full_interrupts.csv.gz=30e-4" \
       --run "RUN-B=runs/RUN-B/RUN_B_full_interrupts.csv.gz=50e-4" \
       --i-lim RUN-A=0.12 --i-lim RUN-B=0.25 \

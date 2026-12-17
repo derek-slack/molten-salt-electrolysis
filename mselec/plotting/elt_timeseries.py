@@ -15,7 +15,7 @@ reports, against run time:
 Optionally overlays the transient-fit K and delta of the early pulses (--fits, a _joint.csv from fit_elt_joint.py).
 
 Usage (from the repository root, pycalphad or JAX python; needs numpy, pandas, matplotlib):
-  $PY saltdb/electrochem/elt_timeseries.py "runs/RUN-A/..._interrupts.csv.gz" \
+  $PY mselec/plotting/elt_timeseries.py "runs/RUN-A/..._interrupts.csv.gz" \
       --table logs/act_table.npz --T-C 655 --x-b 0.44 --t-al 0.02 --area 30e-4 \
       --fits "runs/RUN-A/..._interrupts_joint.csv" --name RUN-A
 Writes <input>_timeseries.csv and <input>_timeseries.png.

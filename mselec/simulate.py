@@ -29,12 +29,10 @@ import numpy as np
 from scipy.integrate import quad
 from scipy.optimize import brentq
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
-from saltdb.electrochem.runs import InterruptCycle, Run  # noqa: E402
-from saltdb.electrochem.system import FARADAY, R_GAS, ProcedureConfig  # noqa: E402
-from saltdb.electrochem.thermo_table import TableThermo  # noqa: E402
+from mselec.runs import InterruptCycle, Run  # noqa: E402
+from mselec.system import FARADAY, R_GAS, ProcedureConfig  # noqa: E402
+from mselec.thermo_table import TableThermo  # noqa: E402
 
 
 def forward_table(th: TableThermo, K_a: float, K_c: float, i: float, t: float, xb: float, T: float):
@@ -77,7 +75,7 @@ def build_specs(th, cfg, xb, T, area, I, t_true, K_a, Kc_list, R_tot, kappa, sig
     return specs, alpha, G
 
 
-def cycle_arrays(specs, cfg: ProcedureConfig, dt: float, per: float, on_s: float):
+def cycle_arrays(specs, cfg: ProcedureConfig, dt: float = 0.1, per: float = 40.0, on_s: float = 10.0):
     n = len(specs)
     t = np.round(np.arange(int(round(n * per / dt))) * dt, 6)
     V = np.zeros_like(t)

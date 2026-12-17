@@ -11,7 +11,7 @@ For each pulse in a trimmed interrupt file (trim_interrupts.py output: pulse, st
      activity table (the model clips there, so the fit is not valid).
 
 Usage (from the repository root, GPU recommended):
-  $PY saltdb/electrochem/fit_elt.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 \
+  $PY mselec/fit_elt.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 \
       --table logs/act_table.npz --table-T 650 --T-C 655 --x-b 0.44 --c-T 3.0e4 --kappa 80 --area 30e-4
 """
 
@@ -29,12 +29,7 @@ F, RG = 96485.33212, 8.314462618
 
 
 # ------------------------------------------------------------------------------------------------ windows (numpy)
-def parse_pulses(spec):
-    out = []
-    for part in spec.split(","):
-        a, _, b = part.partition("-")
-        out += list(range(int(a), int(b or a) + 1))
-    return out
+from mselec._util import parse_pulses
 
 
 def window_arrays(g, area, t_start, nbin, on_window=(-2.0, -0.05)):
@@ -112,8 +107,7 @@ def main(argv=None):
         return
 
     # ---- JAX part
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import transient_fit as TF  # noqa: E402
+    from mselec import transient_fit as TF  # noqa: E402
     E = TF.E
 
     xk, gk = E.load_gamma(a.table, a.table_T if a.table_T is not None else a.T_C, 0)

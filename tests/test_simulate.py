@@ -7,28 +7,20 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # the electrochem package dir
 
 from test_inverse import make_thermo  # noqa: E402
-from saltdb.electrochem import ElectrochemicalSystem, ProcedureConfig, load_calib, load_run  # noqa: E402
-from saltdb.electrochem.runs import Run  # noqa: E402
-from saltdb.electrochem.system import Calibration  # noqa: E402
-from saltdb.electrochem.thermo_table import TableThermo  # noqa: E402
-import simulate  # noqa: E402
-
-
-def write_demo_table(path, T_C=650.0):
-    x = np.linspace(0.30, 0.55, 1000)
-    np.savez(path, x=x, T_C=np.array([T_C]), gamma=np.ones((1, 1, x.size)), lna=np.zeros((1, 1, x.size)),
-             meta=json.dumps({"note": "test table"}))
+from mselec import ElectrochemicalSystem, ProcedureConfig, load_calib, load_run  # noqa: E402
+from mselec.runs import Run  # noqa: E402
+from mselec.system import Calibration  # noqa: E402
+from mselec.thermo_table import TableThermo  # noqa: E402
+from mselec import simulate  # noqa: E402
+from mselec.validation.validate_electrochem import write_demo_table  # noqa: E402
 
 
 def test_simulated_run_analyses_back_to_truth():
     with tempfile.TemporaryDirectory() as d:
         table = f"{d}/table.npz"
-        write_demo_table(table)
+        write_demo_table(table, n=1000)
         out = f"{d}/sim"
         assert simulate.main(["--table", table, "--T-C", "650", "--c-T", "3000", "--out", out]) == 0
         truth = json.load(open(f"{out}/truth.json"))
@@ -49,7 +41,7 @@ def test_simulated_run_analyses_back_to_truth():
 def test_noise_option_changes_samples_not_truth():
     with tempfile.TemporaryDirectory() as d:
         table = f"{d}/table.npz"
-        write_demo_table(table)
+        write_demo_table(table, n=1000)
         simulate.main(["--table", table, "--T-C", "650", "--c-T", "3000", "--out", f"{d}/a"])
         simulate.main(["--table", table, "--T-C", "650", "--c-T", "3000", "--out", f"{d}/b",
                        "--noise-sd", "1e-4", "--seed", "5"])

@@ -6,7 +6,7 @@ curve is a prediction with D(Phi) from the other pulses.
 
 Usage (from the repository root):
   S="runs/RUN-A/run_a_interrupts"
-  python saltdb/plotting/plot_dshape_fits.py \
+  python mselec/plotting/plot_dshape_fits.py \
       --fit "symmetric, constant D=${S}_dshape_n0_tol.csv" \
       --fit "asymmetric, constant D=${S}_dshape_n0_asym_tol.csv" \
       --fit "asymmetric, D(x)=${S}_dshape_n3_asym_tol.csv" \

@@ -22,7 +22,7 @@ removed, it is detrended with a running median (--window s), and:
 Figure: detrended hold traces (stacked), and the metrics against current density with the i_lim band.
 
 No JAX, seconds. Usage (from the repository root):
-  $JPY saltdb/diagnostics/analyze_hold_noise.py runs/RUN-A/RUN_A_full_interrupts.csv.gz --area 30e-4 \
+  $JPY mselec/diagnostics/analyze_hold_noise.py runs/RUN-A/RUN_A_full_interrupts.csv.gz --area 30e-4 \
       --i-lim 0.12,0.18 --out runs/RUN-A/RUN_A_hold_noise
 """
 
@@ -43,14 +43,7 @@ def mad_sd(v):
     return 1.4826 * float(np.median(np.abs(v - np.median(v)))) if len(v) else np.nan
 
 
-def bin_mean(t, V, width):
-    """Means of V in consecutive bins of width s."""
-    if width <= 0:
-        return t, V
-    idx = np.floor((t - t[0]) / width).astype(int)
-    n = np.bincount(idx)
-    keep = n > 0
-    return (np.bincount(idx, t)[keep] / n[keep], np.bincount(idx, V)[keep] / n[keep])
+from mselec._util import bin_mean
 
 
 def detrend(t, V, window):

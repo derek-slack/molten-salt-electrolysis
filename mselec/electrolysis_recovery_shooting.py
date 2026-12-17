@@ -26,9 +26,7 @@ jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp  # noqa: E402
 from scipy.optimize import least_squares  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [os.path.dirname(HERE), HERE]
-import electrolysis_interrupt as E  # noqa: E402
+from mselec import electrolysis_interrupt as E  # noqa: E402
 from simul_solve.forward import ForwardSolver  # noqa: E402
 from simul_solve.PhysicalNetwork import Solver
 

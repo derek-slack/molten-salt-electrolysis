@@ -5,7 +5,7 @@ as fits; held-out pulses as predictions (shared transport fixed from the trained
 and V0 refitted). Pulses above --i-lim are flagged: the model has no salt film, so it is expected to fail there.
 
 No JAX, seconds. Usage (from the repository root):
-  $JPY saltdb/plotting/plot_holdout_traces.py --fit "${STEM}_dshape_n3_asym_ho5-6_gp.csv" --T-C 655 \
+  $JPY mselec/plotting/plot_holdout_traces.py --fit "${STEM}_dshape_n3_asym_ho5-6_gp.csv" --T-C 655 \
       --i-lim 0.18 --label "GP D(x), asymmetric layers" --out runs/RUN-A/RUN_A_gp_holdout
 """
 

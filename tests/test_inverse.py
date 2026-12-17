@@ -17,12 +17,11 @@ import numpy as np
 from scipy.integrate import quad
 from scipy.optimize import brentq
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # directory that contains the saltdb package
 
-from saltdb.electrochem import Calibration, ElectrochemicalSystem, ProcedureConfig, TableThermo  # noqa: E402
-from saltdb.electrochem.runs import InterruptCycle, Run  # noqa: E402
-from saltdb.electrochem.system import _fit_exp_tau, _fit_sqrt_intercept  # noqa: E402
-from saltdb.electrochem.thermo_table import OutOfTable  # noqa: E402
+from mselec import Calibration, ElectrochemicalSystem, ProcedureConfig, TableThermo  # noqa: E402
+from mselec.runs import InterruptCycle, Run  # noqa: E402
+from mselec.system import _fit_exp_tau, _fit_sqrt_intercept  # noqa: E402
+from mselec.thermo_table import OutOfTable  # noqa: E402
 
 F = 96485.33212
 RG = 8.314462618

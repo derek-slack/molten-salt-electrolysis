@@ -40,12 +40,12 @@ import numpy as np
 from scipy.integrate import quad
 from scipy.optimize import brentq
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))  # directory containing the saltdb package
 
-from saltdb.electrochem import Calibration, ElectrochemicalSystem, ProcedureConfig, TableThermo  # noqa: E402
-from saltdb.electrochem.runs import InterruptCycle, Run  # noqa: E402
-from saltdb.electrochem.system import FARADAY, R_GAS  # noqa: E402
+from mselec import Calibration, ElectrochemicalSystem, ProcedureConfig, TableThermo  # noqa: E402
+from mselec.runs import InterruptCycle, Run  # noqa: E402
+from mselec.system import FARADAY, R_GAS  # noqa: E402
+from mselec.io import load_calib, load_run  # noqa: E402
+from mselec.simulate import cycle_arrays, forward_table  # noqa: E402
 
 PASS, WARN, FAIL, INFO = "PASS", "WARN", "FAIL", "INFO"
 HARD_FLAGS = {"K_c1_ne_K1", "eta_c_nonpositive", "cathode_out_of_table", "anode_out_of_table", "nonpositive_current"}
@@ -75,61 +75,7 @@ def load_config(path, c_T):
     return ProcedureConfig(**cfg)
 
 
-def load_calib(path):
-    rows = list(csv.DictReader(open(path)))
-    T = np.array([float(r["T_K"]) for r in rows])
-    R = np.array([float(r["R_ohm"]) for r in rows])
-    k = np.array([float(r["kappa_S_m"]) for r in rows])
-    o = np.argsort(T)
-    T, R, k = T[o], R[o], k[o]
-    return T, R, (lambda Tq: float(np.interp(Tq, T, k)))
-
-
-def load_run(csv_path, meta_path):
-    data = np.genfromtxt(csv_path, delimiter=",", names=True)
-    meta = json.load(open(meta_path))
-    cycles = [InterruptCycle(t_star=float(c["t_star"]), I_on=float(c["I_on"]), Q=float(c.get("Q", 0.0)))
-              for c in meta["cycles"]]
-    return Run(t=data["t_s"], V=data["V"], cycles=cycles, T=float(meta["T_K"]),
-               w_O=float(meta.get("w_O", 0.0)), x_b=float(meta["x_b"]), area=float(meta["area_m2"]),
-               name=meta.get("name", ""))
-
-
 # ------------------------------------------------------------------ forward model on the real table (round trip)
-def forward_table(th, K_a, K_c, i, t, xb, T):
-    """Steady-state forward map on the table: (eta_tot, x_a, x_c). Integrals by quad, surfaces by root-finding."""
-    k = (1.0 - t) * R_GAS * T / (3.0 * FARADAY)
-    Pb = float(th.phi(xb))
-    pa = Pb + i / (3.0 * FARADAY * K_a)
-    pc = Pb - i / (3.0 * FARADAY * K_c)
-    try:
-        xa = brentq(lambda x: float(th.phi(x)) - pa, xb, th.x_hi)
-        xc = brentq(lambda x: float(th.phi(x)) - pc, th.x_lo, xb)
-    except ValueError as e:
-        raise ValueError(f"forward map: surface composition beyond the table (K too small): {e}")
-    ea = k * quad(lambda s: float(th.dphi(s)) / s, xb, xa)[0]
-    ec = k * quad(lambda s: float(th.dphi(s)) / s, xc, xb)[0]
-    return ea + ec, xa, xc
-
-
-def cycle_arrays(specs, cfg, dt=0.1, per=40.0, on_s=10.0):
-    """Synthetic record: per cycle, on-current for on_s, then relaxation to the end of the cycle."""
-    n = len(specs)
-    t = np.round(np.arange(int(round(n * per / dt))) * dt, 6)
-    V = np.zeros_like(t)
-    cycles = []
-    for c, sp in enumerate(specs):
-        start = c * per
-        ts = start + on_s
-        on = (t >= start) & (t < ts)
-        V[on] = sp["eta_tot"] + sp["I"] * sp["R"]
-        off = (t >= ts) & (t < start + per)
-        tau = t[off] - ts
-        eta = sp["eta_tot"]
-        V[off] = np.where(tau < cfg.tail_start_s, eta - 0.01 * np.sqrt(tau),
-                          eta * np.exp(-(tau - cfg.tail_start_s) / sp["tau"]))
-        cycles.append(InterruptCycle(t_star=ts, I_on=sp["I"]))
-    return t, V, cycles
 
 
 def synthetic_specs(th, cfg, xb, T, area, I, t_true, K_a, Kc_list, R_tot, kappa):

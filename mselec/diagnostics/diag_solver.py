@@ -20,7 +20,7 @@ Reading it
   x reaching the table edge / Gamma near 0              -> the trajectory enters the ill-posed (spinodal) band
 
 Usage (from the repository root):
-  $JPY -u saltdb/electrochem/diag_solver.py "runs/RUN-A/run_a_interrupts.csv.gz" \
+  $JPY -u mselec/diagnostics/diag_solver.py "runs/RUN-A/run_a_interrupts.csv.gz" \
       --fit "runs/RUN-A/run_a_interrupts_dshape_n0_par.csv" \
       --first-fit logs/fit_run_a_p1_655.csv --table logs/act_table.npz --T-C 655 --x-b 0.44 \
       --c-T 3.0e4 --area 30e-4 --pulses 1,3,5
@@ -39,12 +39,7 @@ os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-_here = os.path.dirname(os.path.abspath(__file__))
-for _p in (os.path.join(_here, "..", "electrochem"), _here):  # works from saltdb/diagnostics or saltdb/electrochem
-    if os.path.isfile(os.path.join(_p, "fit_elt.py")):
-        sys.path.insert(0, os.path.abspath(_p))
-        break
-from fit_elt import parse_pulses, window_arrays  # noqa: E402
+from mselec.fit_elt import parse_pulses, window_arrays  # noqa: E402
 
 VARIANTS = ["base", "D+", "D-", "d+", "d-", "rtol7", "rtol6", "kv3", "smooth"]
 
@@ -78,7 +73,7 @@ def run_pulse(job):
     import jax
     import jax.numpy as jnp
     from scipy.interpolate import PchipInterpolator
-    import transient_fit as TF
+    from mselec import transient_fit as TF
     E = TF.E
     CAP = diffrax.diffeqsolve.CAP
 

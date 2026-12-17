@@ -3,7 +3,7 @@ temperature and draw. A wide table (x 0.05-0.90) has flagged points near liquid 
 ln a decreases with x; Phi(x) is not invertible there and the transient model fails. Every array whose last axis is
 the x grid is sliced; everything else (edges, theta, metadata) is copied unchanged.
 
-Usage:  python saltdb/electrochem/crop_activity_table.py logs/act_table.npz --x-b 0.44 \
+Usage:  python mselec/crop_activity_table.py logs/act_table.npz --x-b 0.44 \
             --out logs/act_table.npz
 """
 

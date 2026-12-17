@@ -7,7 +7,7 @@ windows.
 Band: --band lo,hi (A/cm2), the range where the limit is uncertain (e.g. anode to cathode i_lim).
 
 No JAX, seconds. Usage (from the repository root):
-  $JPY saltdb/plotting/plot_k_delta_r_vs_i.py --name "RUN-B , 650 °C" \
+  $JPY mselec/plotting/plot_k_delta_r_vs_i.py --name "RUN-B , 650 °C" \
       --fit "${STEM8}_dshape_n0_asym_ho6_nofast_t3.csv" --procedure "${STEM8}_timeseries_procedure.csv" \
       --c-T 3.0e4 --band 0.22,0.27 --out runs/RUN-B/RUN_B_K_delta_R
 """

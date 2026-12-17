@@ -5,13 +5,11 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from test_inverse import (CT, I_ON, K_TRUE, R_TOT, TC, TRUE_T, build_run, forward, make_system,  # noqa: E402
                           make_thermo, tau_from_G)
-from saltdb.electrochem import Calibration, DrawSpec, ProcedureConfig, estimate_V_noise, run_monte_carlo  # noqa: E402
-from saltdb.electrochem import Calibration as Cal  # noqa: E402
+from mselec import Calibration, DrawSpec, ProcedureConfig, estimate_V_noise, run_monte_carlo  # noqa: E402
+from mselec import Calibration as Cal  # noqa: E402
 
 F = 96485.33212
 RG = 8.314462618
@@ -75,7 +73,7 @@ def test_calibration_covariance_is_sampled():
     # a calibration whose k_cell and R_leads are correlated; draws must reproduce the covariance
     cov = ((4.0, 0.1), (0.1, 0.01))  # positive definite: det = 0.04 - 0.01 > 0
     cal = Calibration(k_cell=50.0, R_leads=0.05, cov=cov)
-    from saltdb.electrochem.mc import _draw_calibration
+    from mselec.mc import _draw_calibration
     rng = np.random.default_rng(3)
     draws = np.array([[c.k_cell, c.R_leads] for c in (_draw_calibration(cal, rng, True) for _ in range(4000))])
     emp = np.cov(draws.T)
