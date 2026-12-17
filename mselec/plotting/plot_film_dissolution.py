@@ -15,8 +15,8 @@ just before it; inverts t_d for i_lim; inverts the shelf for the pinned composit
 Figure: per pulse, V(t) with the predicted shelf levels and delays, and -dV/dln t with the measured spike.
 
 Needs the trace with at least the hold before each interrupt (e.g. trim_interrupts.py --pre 1500 --post 1500).
-Usage (from the repository root):
-  $PY mselec/plotting/plot_film_dissolution.py "runs/RUN-A/<full>_interrupts.csv.gz" \
+Usage:
+  python -m mselec.plotting.plot_film_dissolution "runs/RUN-A/<full>_interrupts.csv.gz" \
       --fit "runs/RUN-A/run_a_interrupts_dshape_n0_asym_fast_diag.csv" \
       --table logs/act_table.npz --T-C 655 --x-b 0.44 --c-T 3.0e4 --area 30e-4 --pulses 6-9
 """

@@ -9,7 +9,7 @@ For each noise realization it prints the estimates, their 1-sd uncertainty from 
 standard deviations each estimate is from the truth, and the correlation between the (log) parameters. Recovery
 "works" if the errors are within about 2 sd and the correlations are not close to +-1.
 
-Usage (from the repository root):
+Usage:
   python examples_new_method/electrolysis_recovery_shooting.py
   python examples_new_method/electrolysis_recovery_shooting.py --seeds 5 --sigma 5e-4 --i-on 100
 """

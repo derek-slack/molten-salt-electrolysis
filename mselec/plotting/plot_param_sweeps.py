@@ -15,8 +15,8 @@ Figure 2 (<out>_diffusivity.png): i_lim,c against D_Al,0 holding delta_c (slope 
 delta^2/D (slope 1/2), and the i_lim,c map over (D, delta) with the fitted point, the amplitude line (delta/D fixed,
 which is an i_lim contour) and the relaxation-time line (delta^2/D fixed).
 
-No JAX, seconds. Usage (from the repository root):
-  $JPY mselec/plotting/plot_param_sweeps.py --table logs/act_table.npz --T-C 650 655 \
+No JAX, seconds. Usage:
+  python -m mselec.plotting.plot_param_sweeps --table logs/act_table.npz --T-C 650 655 \
       --fit "$STEM_dshape_n0_asym_fast_diag.csv" --first-fit logs/fit_run_a_p1_655.csv \
       --x-b 0.44 --c-T 3.0e4 --i-lim 0.15,0.17,0.19 --out runs/RUN-A/RUN_A_sweeps
 """

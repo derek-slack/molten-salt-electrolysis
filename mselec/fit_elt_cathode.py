@@ -13,8 +13,8 @@ Framework
 Inputs for pulse 1: either --first-fit (a CSV from fit_elt.py or fit_elt_joint.py; columns D_eff or D_eff_shared,
 delta_m, t_al) with --first, or --D-eff, --delta-a and --t-al directly.
 
-Usage (from the repository root, JAX python):
-  $JPY mselec/fit_elt_cathode.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-14 --bin 25 \
+Usage (JAX python):
+  python -m mselec.fit_elt_cathode "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-14 --bin 25 \
       --first-fit logs/fit_run_a_p1_655.csv --table logs/act_table.npz --T-C 655 \
       --x-b 0.44 --c-T 3.0e4 --area 30e-4
 """

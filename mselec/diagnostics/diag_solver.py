@@ -19,8 +19,8 @@ Reading it
   rtol7/rtol6 far fewer steps, dV << 1 mV               -> tolerances can be loosened
   x reaching the table edge / Gamma near 0              -> the trajectory enters the ill-posed (spinodal) band
 
-Usage (from the repository root):
-  $JPY -u mselec/diagnostics/diag_solver.py "runs/RUN-A/run_a_interrupts.csv.gz" \
+Usage:
+  python -u -m mselec.diagnostics.diag_solver "runs/RUN-A/run_a_interrupts.csv.gz" \
       --fit "runs/RUN-A/run_a_interrupts_dshape_n0_par.csv" \
       --first-fit logs/fit_run_a_p1_655.csv --table logs/act_table.npz --T-C 655 --x-b 0.44 \
       --c-T 3.0e4 --area 30e-4 --pulses 1,3,5

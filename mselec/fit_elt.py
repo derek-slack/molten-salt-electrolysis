@@ -10,8 +10,8 @@ For each pulse in a trimmed interrupt file (trim_interrupts.py output: pulse, st
   4. report K = c_T D_Al / delta and the steady surface compositions x_c, x_a, flagged if they leave the
      activity table (the model clips there, so the fit is not valid).
 
-Usage (from the repository root, GPU recommended):
-  $PY mselec/fit_elt.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 \
+Usage (GPU recommended):
+  python -m mselec.fit_elt "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 \
       --table logs/act_table.npz --table-T 650 --T-C 655 --x-b 0.44 --c-T 3.0e4 --kappa 80 --area 30e-4
 """
 

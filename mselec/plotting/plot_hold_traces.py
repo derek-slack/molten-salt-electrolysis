@@ -7,8 +7,8 @@ in blue, current on a second axis. Titles give the current density, the hold-vol
 hold with the voltage minus its median, all panels on the same mV scale (--span), so the size of the fluctuations
 compares directly between pulses and runs.
 
-No JAX, seconds. Usage (from the repository root):
-  $JPY mselec/plotting/plot_hold_traces.py \
+No JAX, seconds. Usage:
+  python -m mselec.plotting.plot_hold_traces \
       --run "RUN-A=runs/RUN-A/RUN_A_full_interrupts.csv.gz=30e-4" \
       --run "RUN-B=runs/RUN-B/RUN_B_full_interrupts.csv.gz=50e-4" \
       --i-lim "RUN-A=0.12" --i-lim "RUN-B=0.25" --out runs/ELT_hold_traces

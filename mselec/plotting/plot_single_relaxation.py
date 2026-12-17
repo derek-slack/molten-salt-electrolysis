@@ -7,8 +7,8 @@ D_Al at x_b (from _Dx.csv for a GP fit), K_c and K_a, the steady surface composi
 the rms over this pulse. With a fast term the model is also split into its boundary-layer and fast parts.
 Default pulse: the highest-current pulse fitted by every method.
 
-No JAX, seconds. Usage (from the repository root):
-  $JPY mselec/plotting/plot_single_relaxation.py --c-T 3.0e4 --T-C 655 \
+No JAX, seconds. Usage:
+  python -m mselec.plotting.plot_single_relaxation --c-T 3.0e4 --T-C 655 \
       --fit "symmetric, constant D=${STEM}_dshape_n0_tol.csv" \
       --fit "asymmetric, constant D=${STEM}_dshape_n0_asym_tol.csv" \
       --fit "GP D(x), asymmetric=${STEM}_dshape_n3_asym_tol.csv" \

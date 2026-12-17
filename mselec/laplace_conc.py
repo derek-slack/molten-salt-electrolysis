@@ -42,10 +42,10 @@ Limitations: insulating crucible only; local equilibrium at the surface (no kine
 the bottom-face convection is an approximation; capacity is redistributed onto the active faces when some are
 blocked (--active).
 
-Usage (from the repository root; lengths in cm):
-  $PY mselec/laplace_conc.py --box --immersion 6 --h 0.5 --kappa 1.1 --table <act.npz> --T-C 650 \\
+Usage (lengths in cm):
+  python -m mselec.laplace_conc --box --immersion 6 --h 0.5 --kappa 1.1 --table <act.npz> --T-C 650 \\
       --x-b 0.43 --x-lo 0.39 --x-hi 0.45 --t-al <fit t_al> --cap-c 12 --cap-a 10 --I 2,6,10 --out logs/conc_box
-  $PY mselec/laplace_conc.py --name RUN-B --crucible-d 25 --melt-depth 12 --immersion 6 --h 0.25 \\
+  python -m mselec.laplace_conc --name RUN-B --crucible-d 25 --melt-depth 12 --immersion 6 --h 0.25 \\
       --kappa 1.1 --table <act.npz> --T-C 650 --x-b 0.43 --x-lo 0.39 --x-hi 0.45 --t-al <fit t_al> \\
       --cap-c 12 --cap-a 10 --flow-c up --flow-a up --I 2,4,6 --onset --out runs/RUN-B/RUN_B_conc
 """

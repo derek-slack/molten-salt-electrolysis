@@ -19,7 +19,7 @@ For each bath (only its alkali mix matters; its own AlF3 level is reported for r
   * ln a_AlF3 = (mu_Al + 3 mu_F)/RT of the liquid along the interval -> Gamma -> Phi
   * x*, dPhi*, superheat at x*, and dPhi_c / dPhi_a at the bath's own AlF3 level if it lies in the interval
 
-    $PY mselec/optimization/score_objective.py --config Data/YAMLs/bo_config_v2.yaml --units wt --top 20 \
+    python -m mselec.optimization.score_objective --config Data/YAMLs/bo_config_v2.yaml --units wt --top 20 \
         --current "AlF3=50,KF=40,LiF=5,NaF=5" [--bath "B1:AlF3=55,KF=30,NaF=10,LiF=5"] [--proposal FILE]
 
 Shortlist = CURRENT + --bath + proposal.csv rows + the --top N pool baths by mean W in bo_runs/<tag>/ensemble.npz.

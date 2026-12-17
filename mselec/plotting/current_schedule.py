@@ -5,8 +5,8 @@ current in the whole record, including steps from one current to another without
 holds, and anything before the first or after the last interrupt. A new segment starts wherever the 5 s median
 current changes by more than --rel (relative) and --abs (A). Also plots I(t) and V(t) for the whole run.
 
-No JAX, seconds. Usage (from the repository root):
-  PYTHONPATH=$PWD $JPY mselec/plotting/current_schedule.py "runs/RUN-B/<raw>.CSV" --area 50e-4 \
+No JAX, seconds. Usage:
+  python -m mselec.plotting.current_schedule "runs/RUN-B/<raw>.CSV" --area 50e-4 \
       --out runs/RUN-B/RUN_B_schedule
 """
 

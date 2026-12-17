@@ -12,7 +12,7 @@ tail with no double-layer or ohmic transient; the early cycles satisfy eq. 8 wit
 x_b is fixed for the run (David Mebane: total Al is constant). A noise level adds Gaussian noise to V.
 
 CLI:
-  python simulate.py --table logs/act_table.npz --T-C 650 --c-T 3e4 --out sim_run
+  python -m mselec.simulate --table logs/act_table.npz --T-C 650 --c-T 3e4 --out sim_run
 """
 
 from __future__ import annotations

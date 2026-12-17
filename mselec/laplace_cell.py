@@ -20,9 +20,9 @@ Outputs
 Validation: --box puts the plates across the full cross-section of a closed box (no back, edges or bottom reachable),
 where k = gap / (W H) exactly.
 
-numpy/scipy (+ pyamg if installed). Usage (from the repository root; lengths in cm):
-  $PY mselec/laplace_cell.py --box --immersion 6 --h 0.25 --out logs/laplace_box
-  $PY mselec/laplace_cell.py --name RUN-B --crucible-d 20 --melt-depth 10 --immersion 6 \
+numpy/scipy (+ pyamg if installed). Usage (lengths in cm):
+  python -m mselec.laplace_cell --box --immersion 6 --h 0.25 --out logs/laplace_box
+  python -m mselec.laplace_cell --name RUN-B --crucible-d 20 --melt-depth 10 --immersion 6 \
       --crucible insulating --kappa 1.1,1.3 --R-meas 40 --h 0.15 --out runs/RUN-B/RUN_B_laplace
 """
 

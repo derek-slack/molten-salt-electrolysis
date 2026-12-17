@@ -5,8 +5,8 @@ Keeps, for every interrupt found by mselec.graphtec.detect_pulses:
   - everything after t* until the current comes back on, capped at POST seconds
 All pulses are kept, whatever their status, so bad ones can be inspected too.
 
-Run from the repository root:
-  $PY trim_interrupts.py RUN-B.CSV RUN-A.CSV --pre 10 --post 120
+Usage:
+  python -m mselec.data_prep.trim_interrupts RUN-B.CSV RUN-A.CSV --pre 10 --post 120
 
 Writes <name>_interrupts.csv.gz (columns: pulse, status, t_star, t_rel, V, I)
 and prints one line per interrupt.

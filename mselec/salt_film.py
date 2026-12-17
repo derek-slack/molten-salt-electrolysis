@@ -40,8 +40,8 @@ of R; replace with the database phase).
 Outputs: <out>_summary.csv (per pulse: nucleation time, film thickness at the interrupt, film end in the rest, the
 measured spike, offsets, rms), <out>_curves.npz, <out>.png (holds, rests, h(t)).
 
-Usage (from the repository root; seconds to minutes per run, CPU):
-  JAX_PLATFORMS=cpu $JPY mselec/salt_film.py runs/RUN-A/RUN_A_full_interrupts.csv.gz \
+Usage (seconds to minutes per run, CPU):
+  python -m mselec.salt_film runs/RUN-A/RUN_A_full_interrupts.csv.gz \
       --fit "${STEM}_dshape_n0_asym_fast_diag.csv" --table logs/act_table.npz --T-C 655 \
       --x-b 0.44 --c-T 3.0e4 --area 30e-4 --pulses 6-9 --dx-nuc 0.02 --eps 0.3 --kd 1e-5 \
       --out runs/RUN-A/RUN_A_film

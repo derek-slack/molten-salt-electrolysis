@@ -13,8 +13,8 @@ Differences from fit_elt.py (one pulse at a time):
 The Jacobian is assembled block-wise (V0_k analytic, delta_k touches only pulse k), so each iteration costs
 (2 x number of pulses) forward solves rather than one per parameter per pulse.
 
-Usage (from the repository root, JAX python):
-  $JPY mselec/fit_elt_joint.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 --bin 25 \
+Usage (JAX python):
+  python -m mselec.fit_elt_joint "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 --bin 25 \
       --table logs/act_table.npz --table-T 650 --T-C 655 --x-b 0.44 --c-T 3.0e4 --kappa 80 --area 30e-4
 """
 

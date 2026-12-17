@@ -4,9 +4,9 @@ Each --fit is LABEL=path/to/<stem>_dshape_....csv; its _curves.npz and _Dx.csv a
 fits (fixed colour order: blue, orange, aqua). A held-out pulse (from a --holdout run) is drawn dashed: its model
 curve is a prediction with D(Phi) from the other pulses.
 
-Usage (from the repository root):
+Usage:
   S="runs/RUN-A/run_a_interrupts"
-  python mselec/plotting/plot_dshape_fits.py \
+  python -m mselec.plotting.plot_dshape_fits \
       --fit "symmetric, constant D=${S}_dshape_n0_tol.csv" \
       --fit "asymmetric, constant D=${S}_dshape_n0_asym_tol.csv" \
       --fit "asymmetric, D(x)=${S}_dshape_n3_asym_tol.csv" \

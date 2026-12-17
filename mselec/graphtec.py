@@ -19,7 +19,7 @@ t_star_rule chooses 'midpoint' [default], 'last_on' or 'first_off'; the half-int
 How t* should be set is a method decision; the rule only makes the choice explicit.
 
 CLI:
-  python graphtec.py FILE [FILE ...] [--area M2 --x-b X --out DIR]
+  python -m mselec.graphtec FILE [FILE ...] [--area M2 --x-b X --out DIR]
 Prints the interrupt table; with --area, --x-b and --out writes run.csv and run_meta.json in the io.load_run format.
 """
 

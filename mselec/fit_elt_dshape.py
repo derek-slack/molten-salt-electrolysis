@@ -21,9 +21,9 @@ so the reported x_c, x_a use Psi.
 --holdout k: fit without pulse k, then fit only delta_k and V0_k for pulse k with the shared D(Phi) fixed, and
 report its misfit (compare with the same run at --n-beta 0).
 
-Usage (from the repository root, JAX python, with the FoKL fork installed: pip install -e FoKL-GPy-Derek, branch
+Usage (JAX python, with the FoKL fork installed: pip install -e FoKL-GPy-Derek, branch
 modular-refactor):
-  $JPY -u mselec/fit_elt_dshape.py "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 \
+  python -u -m mselec.fit_elt_dshape "runs/RUN-A/..._interrupts.csv.gz" --pulses 1-5 \
       --first-fit logs/fit_run_a_p1_655.csv --table logs/act_table.npz --T-C 655 \
       --x-b 0.44 --c-T 3.0e4 --area 30e-4 --n-beta 3
 """

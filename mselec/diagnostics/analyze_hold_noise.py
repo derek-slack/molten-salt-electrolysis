@@ -21,8 +21,8 @@ removed, it is detrended with a running median (--window s), and:
   drift_mV_min          slope of the hold voltage (trend)
 Figure: detrended hold traces (stacked), and the metrics against current density with the i_lim band.
 
-No JAX, seconds. Usage (from the repository root):
-  $JPY mselec/diagnostics/analyze_hold_noise.py runs/RUN-A/RUN_A_full_interrupts.csv.gz --area 30e-4 \
+No JAX, seconds. Usage:
+  python -m mselec.diagnostics.analyze_hold_noise runs/RUN-A/RUN_A_full_interrupts.csv.gz --area 30e-4 \
       --i-lim 0.12,0.18 --out runs/RUN-A/RUN_A_hold_noise
 """
 

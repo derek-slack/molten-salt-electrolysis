@@ -13,9 +13,9 @@ All are fitted as logarithms except V0.
 The toy problem (--synthetic) uses the same truth, guess, noise and seeds as electrolysis_recovery_shooting.py, so
 its numbers should match that script's: a check that the restructuring changed nothing.
 
-Usage (from the repository root):
-  python mselec/transient_fit.py --synthetic
-  python mselec/transient_fit.py --synthetic --seeds 30 --table logs/act_table.npz --T-C 650
+Usage:
+  python -m mselec.transient_fit --synthetic
+  python -m mselec.transient_fit --synthetic --seeds 30 --table logs/act_table.npz --T-C 650
 """
 
 from __future__ import annotations

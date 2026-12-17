@@ -11,8 +11,8 @@
 3. Repeated-current pairs. From fit CSVs (--fit): K_c, K_a, delta_c, delta_a and V0 for pulses at the same current
    density, later pulse over earlier. Plain boundary layer: ratios 1. Memory: later pulse transports worse.
 
-No JAX, seconds. Usage (from the repository root):
-  $JPY mselec/diagnostics/memory_checks.py \
+No JAX, seconds. Usage:
+  python -m mselec.diagnostics.memory_checks \
       --run "RUN-A=runs/RUN-A/RUN_A_full_interrupts.csv.gz=30e-4" \
       --run "RUN-B=runs/RUN-B/RUN_B_full_interrupts.csv.gz=50e-4" \
       --i-lim RUN-A=0.12 --i-lim RUN-B=0.25 \
