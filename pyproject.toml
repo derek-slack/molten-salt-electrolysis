@@ -7,6 +7,8 @@ name = "mselec"
 version = "0.1.0"
 description = "Molten-salt electrolysis: current-interrupt (ELT) analysis, transport fits and salt-film models"
 requires-python = ">=3.10"
+license = {text = "Proprietary: all rights reserved"}
+authors = [{name = "Derek Slack"}]
 dependencies = [
     "numpy",
     "scipy",

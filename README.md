@@ -169,3 +169,10 @@ x = n_AlF3 / (n_AlF3 + n_R), with R counted per charge equivalent.
 - Docstrings refer to a "method note", "procedure note" and "equations write-up" for equation numbers. These
   documents are not in the repository.
 - `fit_elt_dshape` needs the FoKL-GPy fork, installed by hand.
+
+## License
+
+Copyright (c) 2026 Derek Slack. All rights reserved.
+
+No license is granted at this time: the code may be read, but not used, copied, modified or distributed without
+written permission from the author.
