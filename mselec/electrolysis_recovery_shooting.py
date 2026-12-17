@@ -53,6 +53,7 @@ def main(argv=None):
     ap.add_argument("--table", help="activity table .npz")
     ap.add_argument("--T-C", type=float, default=646.0)
     ap.add_argument("--n-z", type=int, default=41)
+    ap.add_argument("--state-scale", type=float, default=1e-3, help="composition scale of the states (as electrolysis_interrupt)")
     ap.add_argument("--truth", default="0.068,0.72e-9,1e-3", help="R, D_eff, delta")
     ap.add_argument("--guess", default="0.09,0.45e-9,0.7e-3", help="R, D_eff, delta")
     a = ap.parse_args(argv)
@@ -64,12 +65,12 @@ def main(argv=None):
         gk = np.full_like(xk, a.gamma)
     cell = E.Cell(E.JaxThermo(xk, gk), a.n_z)
     consts = {"x_b": 0.47, "T": a.T_C + 273.15, "c_T": 3e4, "k_cell": 10.0, "R_leads": 0.05, "i_on": a.i_on,
-              "area": 1e-3, "t_fixed": a.t_al}
+              "area": 1e-3, "t_fixed": a.t_al, "S": a.state_scale}
     t_nodes = np.concatenate([[0.0], np.geomspace(5e-3, a.t_end, 120)])
     net = E.build(cell, t_nodes, consts, BuildArgs)
     t_obs = np.arange(1.0 / a.hz, a.t_end, 1.0 / a.hz)
     t_all = np.concatenate([[0.0], t_obs])
-    fs = ForwardSolver(net, rtol=1e-9, atol=1e-13)
+    fs = ForwardSolver(net, rtol=1e-7, atol=1e-10)   # as transient_fit; the states are scaled by S
 
     @jax.jit
     def model(theta):

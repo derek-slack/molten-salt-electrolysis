@@ -16,6 +16,7 @@ dependencies = [
     "matplotlib",
     "jax",
     "diffrax",
+    "simul-solve @ git+https://github.com/derek-slack/simul-solve-PDE.git",
 ]
 
 [project.optional-dependencies]

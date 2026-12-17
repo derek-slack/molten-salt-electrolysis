@@ -22,12 +22,10 @@ pip install "mselec @ git+https://github.com/derek-slack/molten-salt-electrolysi
 # extras: [bath] score_objective (installs mqmqa_uq), [laplace] pyamg for the 3D cell models, [test] pytest
 ```
 
-Python ≥ 3.10. Dependencies: numpy, scipy, pandas, matplotlib, jax and diffrax. Two more are needed only for the
-collocation/shooting fits and must be installed by hand for now (see Known issues):
-
-- `simul_solve` for `electrolysis_interrupt`, `transient_fit` and `electrolysis_recovery_shooting`, and so for every
-  `fit_elt*` script, `salt_film` and `diagnostics/diag_solver`
-- the FoKL-GPy fork for `fit_elt_dshape` (and the FoKL option of `electrolysis_interrupt`)
+Python ≥ 3.10. Dependencies: numpy, scipy, pandas, matplotlib, jax, diffrax and
+[simul-solve](https://github.com/derek-slack/simul-solve-PDE) (the collocation/shooting solver behind the
+full-transient fits), all installed automatically. `fit_elt_dshape` (and the FoKL option of `electrolysis_interrupt`)
+also needs the FoKL-GPy fork, installed by hand.
 
 For development: `git clone ...`, then `pip install -e ".[bath,laplace,test]"` and run `pytest`.
 
@@ -73,7 +71,8 @@ The classes and functions can also be imported, e.g. `from mselec import load_gr
 - **Route A** is the procedure note's inverse method. It is fast, with closed-form steady states per interrupt, and
   `validation/validate_electrochem` checks it end to end on synthetic data from `simulate`.
 - **Route B** fits the whole voltage relaxation with a two-boundary-layer diffusion-migration model. It is slower,
-  but it separates D_Al from δ and handles composition-dependent transport.
+  but it separates D_Al from δ and handles composition-dependent transport. `electrolysis_recovery_shooting` checks it
+  end to end on a simulated interrupt (about 10 s on a CPU).
 
 ### Files you provide
 
@@ -110,7 +109,7 @@ x = n_AlF3 / (n_AlF3 + n_R), with R counted per charge equivalent.
 | `fit_elt_joint` | Joint fit of several early pulses with one shared D_eff |
 | `fit_elt_cathode` | Per-pulse cathode fits with the anode held at the first interrupt |
 | `fit_elt_dshape` | Joint fit with a composition-dependent D_Al(Φ), a FoKL (BSS-ANOVA) expansion; needs the FoKL fork |
-| `electrolysis_recovery_shooting` | Identifiability check: can R, D_eff and δ be recovered from one noisy interrupt? |
+| `electrolysis_recovery_shooting` | Identifiability check: simulates a noisy interrupt and fits R, D_eff and δ back (no data needed) |
 | `salt_film` | Porous salt film on the cathode above the limiting current: nucleation, growth, dissolution |
 | `salt_knee` | Limiting current from the end of salt dissolution in each rest (needs no area, D or δ) |
 | `anode_salt_balance` | Anode mass change predicted from the current record: Al dissolved vs salt left behind |
@@ -164,8 +163,6 @@ x = n_AlF3 / (n_AlF3 + n_R), with R counted per charge equivalent.
 
 ## Known issues
 
-- `simul_solve` is not pip-installable yet: the `simul-solve-PDE` repository has no packaging, and its code sits in
-  `src/` rather than a `simul_solve` package. Until it is packaged, Route B needs it on the path by hand.
 - Docstrings refer to a "method note", "procedure note" and "equations write-up" for equation numbers. These
   documents are not in the repository.
 - `fit_elt_dshape` needs the FoKL-GPy fork, installed by hand.
