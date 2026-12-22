@@ -35,6 +35,11 @@ The same kappa sets the melt resistance and the transport; --t-al is used for bo
 boundary layer (natural-convection shape from --flow). Use it for the bracket test: run a few delta values per cell and
 find the delta range that matches each run's observed stable / unstable currents.
 
+Surface resistance (--r-int, ohm cm2): a linear term r_int * i in series with eta_conc at every surface point, on
+both electrodes. It stands for the measured polarization that is not concentration overpotential (about 0.8-1.2
+ohm cm2 in ELT-007 / ELT-008; origin unknown). It makes the current distribution more uniform. Outputs report the
+total eta (eta_a_V, eta_c_V) and the concentration part (eta_conc_a_V, eta_conc_c_V).
+
 Validation: --box (plates span a closed box, --flow none): uniform u = I/cap, so
     V = I gap/(kappa W H) + eta_a(I/cap_a) + eta_c(I/cap_c)   exactly; the script prints both.
 
@@ -215,7 +220,7 @@ def linsolve(A, rhs_list):
         return [spla.cg(A, r, M=M, rtol=1e-11, maxiter=40000)[0] for r in rhs_list]
 
 
-def solve_I(I, L, n, fc, kap, h, ilim, sides, i0=None, tol=1e-7, maxit=80, verbose=False):
+def solve_I(I, L, n, fc, kap, h, ilim, sides, i0=None, tol=1e-7, maxit=80, verbose=False, r_int=0.0):
     """Galvanostatic solve at total current I (A, full cell). Half domain carries I/2."""
     Ih = I / 2
     gh = 2 * kap * h                       # half cell of melt between the face-cell centre and the electrode
@@ -226,7 +231,8 @@ def solve_I(I, L, n, fc, kap, h, ilim, sides, i0=None, tol=1e-7, maxit=80, verbo
         u = i / ilim
         eta = np.where(an, sides[0].eta(u), sides[1].eta(u))
         R = np.where(an, sides[0].deta(u), sides[1].deta(u)) / ilim     # d eta / d i (ohm m2)
-        b = eta - R * i
+        b = eta - R * i                    # intercept unchanged by the linear surface resistance
+        R = R + r_int                      # total surface slope: concentration + r_int (ohm m2)
         G = 1.0 / (1.0 / gh + R / (h * h))
         A = Lk.copy()
         d = np.zeros(n)
@@ -253,10 +259,11 @@ def solve_I(I, L, n, fc, kap, h, ilim, sides, i0=None, tol=1e-7, maxit=80, verbo
     else:
         print(f"  warning: not converged at I = {I} A (last change {err:.2e})")
     u = i / ilim
-    eta = np.where(an, sides[0].eta(u), sides[1].eta(u))
+    eta_conc = np.where(an, sides[0].eta(u), sides[1].eta(u))
+    eta = eta_conc + r_int * i             # total surface overpotential
     Ij = i * h * h
     P_melt = float(psi @ (Lk @ psi)) + float(np.sum(Ij**2) / gh)
-    return dict(V=Va, psi=psi, i=i, u=u, eta=eta, Ij=Ij, P_melt=P_melt, it=it + 1, err=err)
+    return dict(V=Va, psi=psi, i=i, u=u, eta=eta, eta_conc=eta_conc, Ij=Ij, P_melt=P_melt, it=it + 1, err=err)
 
 
 def summarize(I, s, fc, h, ilim):
@@ -268,6 +275,7 @@ def summarize(I, s, fc, h, ilim):
         sel = fc["el"] == el
         Ie = s["Ij"][sel].sum()
         out[f"eta_{nm}_V"] = float(np.sum(s["Ij"][sel] * s["eta"][sel]) / Ie)
+        out[f"eta_conc_{nm}_V"] = float(np.sum(s["Ij"][sel] * s["eta_conc"][sel]) / Ie)
         tot += np.sum(s["Ij"][sel] * s["eta"][sel])
         for f in ("front", "back", "edge", "bottom"):
             out[f"share_{nm}_{f}"] = float(s["Ij"][sel & (fc["type"] == f)].sum() / Ie)
@@ -303,6 +311,8 @@ def main(argv=None):
     ap.add_argument("--t-al", type=float, required=True, help="t_Al used in the fits (first-fit CSV)")
     ap.add_argument("--cap-c", type=float, help="A, cathode capacity = fitted i_lim,c x recorded area")
     ap.add_argument("--cap-a", type=float, help="A, anode capacity")
+    ap.add_argument("--r-int", type=float, default=0.0,
+                    help="ohm cm2, linear surface resistance in series with eta_conc on every face (both electrodes)")
     ap.add_argument("--delta-um", type=float, help="mean boundary layer (um): capacities from physics, not --cap-c/-a")
     ap.add_argument("--flow-c", choices=["none", "up", "down"], default="none",
                     help="cathode boundary-layer flow (up: leading edge at the plate bottom)")
@@ -349,7 +359,7 @@ def main(argv=None):
     rows, last, last_I, iprev = [], None, None, None
     for I in currents:
         t1 = time.time()
-        s = solve_I(I, L, n, fc, kap, h, ilim, sides, i0=iprev, verbose=a.verbose)
+        s = solve_I(I, L, n, fc, kap, h, ilim, sides, i0=iprev, verbose=a.verbose, r_int=a.r_int * 1e-4)
         iprev = s["i"]
         r = summarize(I, s, fc, h, ilim)
         rows.append(r)
@@ -362,27 +372,28 @@ def main(argv=None):
         if a.box:
             sn_ = g["snapped"]
             Rb = sn_["gap"] / (kap * sn_["width"] * sn_["immersion"])
-            Vx = I * Rb + float(sides[0].eta(np.array(I / a.cap_a))) + float(sides[1].eta(np.array(I / a.cap_c)))
+            Vx = (I * Rb + float(sides[0].eta(np.array(I / a.cap_a))) + float(sides[1].eta(np.array(I / a.cap_c)))
+                  + 2 * a.r_int * 1e-4 * I / (sn_["width"] * sn_["immersion"]))
             print(f"   box check: exact V {1e3 * Vx:.3f} mV, model {1e3 * r['V_cell_V']:.3f} mV, "
                   f"error {100 * (r['V_cell_V'] / Vx - 1):+.3f} %")
 
     if a.onset:
         hi = min(a.cap_a, a.cap_c)
         lo = 0.05 * hi
-        s = solve_I(hi, L, n, fc, kap, h, ilim, sides, i0=iprev)
+        s = solve_I(hi, L, n, fc, kap, h, ilim, sides, i0=iprev, r_int=a.r_int * 1e-4)
         if max(s["u"].max(), 0) < 1:
             print("onset: no spot reaches u = 1 at the smaller capacity (unexpected)")
         else:
             ip = s["i"]
             for _ in range(14):
                 mid = 0.5 * (lo + hi)
-                s = solve_I(mid, L, n, fc, kap, h, ilim, sides, i0=ip)
+                s = solve_I(mid, L, n, fc, kap, h, ilim, sides, i0=ip, r_int=a.r_int * 1e-4)
                 ip = s["i"]
                 if s["u"].max() >= 1:
                     hi = mid
                 else:
                     lo = mid
-            s = solve_I(lo, L, n, fc, kap, h, ilim, sides, i0=ip)
+            s = solve_I(lo, L, n, fc, kap, h, ilim, sides, i0=ip, r_int=a.r_int * 1e-4)
             r = summarize(lo, s, fc, h, ilim)
             r["onset"] = True
             rows.append(r)

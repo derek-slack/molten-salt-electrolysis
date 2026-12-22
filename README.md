@@ -62,6 +62,7 @@ The classes and functions can also be imported, e.g. `from mselec import load_gr
         │
         ├─► salt_film, salt_knee, anode_salt_balance   (behaviour above the limiting current)
         ├─► laplace_cell, laplace_conc                 (3D cell: effective area, cell constant, R_Ω)
+        ├─► transient3d                                (3D cell, transient: the relaxations themselves)
         └─► plotting/*, diagnostics/*                  (figures and checks)
 
  activity table .npz (from mqmqa_uq) ──► thermo_table / load_gamma, used by both routes
@@ -114,7 +115,8 @@ x = n_AlF3 / (n_AlF3 + n_R), with R counted per charge equivalent.
 | `salt_knee` | Limiting current from the end of salt dissolution in each rest (needs no area, D or δ) |
 | `anode_salt_balance` | Anode mass change predicted from the current record: Al dissolved vs salt left behind |
 | `laplace_cell` | 3D current distribution in the cell: cell constant, effective area, where the current goes |
-| `laplace_conc` | Same, with a concentration-overpotential boundary condition |
+| `laplace_conc` | Same, with a concentration-overpotential boundary condition and an optional surface resistance (`--r-int`) |
+| `transient3d` | 3D current-interrupt transients: the 1D layer model on every patch of the electrode surface, coupled through the 3D melt; fits and predicts the measured relaxations and hold voltages (`--check`: against the full 3D solve) |
 | `bath_objective` | Transport-limited current of a bath from conductivity and Al transference |
 | `crop_activity_table` | Crops an activity table to the composition range where Γ > 0 |
 | `_util` | Small shared helpers (`parse_pulses`, `bin_mean`, `load_gamma`) |
@@ -127,6 +129,7 @@ x = n_AlF3 / (n_AlF3 + n_R), with R counted per charge equivalent.
 | `validation/validate_electrochem` | End-to-end check of Route A on this machine (`--selftest` needs no data) |
 | `optimization/score_objective` | Ranks baths by the thermodynamic current window (needs `mqmqa_uq`) |
 | `plotting/current_schedule` | Every current segment of a raw record, to check nothing was missed |
+| `plotting/compare_bracket_voltage` | Measured hold voltages (R_Ω and the overpotential 40 ms after the interrupt) against `laplace_conc` at several δ, one column per run |
 | `plotting/elt_timeseries` | Per-interrupt voltages, overpotentials, R_Ω, K and surface compositions of one run |
 | `plotting/plot_params_vs_i` | Fit results against current density, one colour per method |
 | `plotting/plot_k_delta_r_vs_i` | K, δ and R_Ω per pulse against current density |
@@ -166,6 +169,10 @@ x = n_AlF3 / (n_AlF3 + n_R), with R counted per charge equivalent.
 - Docstrings refer to a "method note", "procedure note" and "equations write-up" for equation numbers. These
   documents are not in the repository.
 - `fit_elt_dshape` needs the FoKL-GPy fork, installed by hand.
+- `transient3d` and `plotting/compare_bracket_voltage` read the hold time from the interrupts file, so trim with a
+  `--pre` longer than the longest hold (plus 5 s for the open-circuit voltage before it).
+- `transient3d` fits are slow on a CPU (a few seconds per forward solve of all pulses; the steady `--check` uses a
+  hold of 30 diffusion times). A GPU helps.
 
 ## License
 
