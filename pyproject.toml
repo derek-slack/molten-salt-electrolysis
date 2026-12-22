@@ -22,7 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 # score_objective.py ranks baths with the thermodynamic BO code of mqmqa_uq.
 bath = ["mqmqa_uq @ git+https://github.com/derek-slack/mqmqa-uncertainty-estimation.git", "pyyaml"]
-# Fast solver for the 3D Laplace cell models (laplace_cell.py, laplace_conc.py); they fall back without it.
+# Fast solver for the 3D cell models (laplace_cell, laplace_conc, transient3d); they fall back without it.
 laplace = ["pyamg"]
 test = ["pytest"]
 
